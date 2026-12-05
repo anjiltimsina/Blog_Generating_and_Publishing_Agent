@@ -1,0 +1,13 @@
+fastapi
+uvicorn[standard]
+pydantic-settings
+sqlalchemy
+psycopg[binary,pool]
+langgraph
+langgraph-checkpoint-postgres
+langchain-google-genai
+langchain-mistralai
+tavily-python
+langchain-cerebras
+trafilatura
+pypdf
