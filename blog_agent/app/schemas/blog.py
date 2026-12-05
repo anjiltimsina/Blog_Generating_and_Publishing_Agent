@@ -74,3 +74,20 @@ class Verdict(BaseModel):
     score: float = Field(ge=0, le=1)
     feedback: str
 
+class BlogVerdict(BaseModel):
+    score: float = Field(ge=0, le=1)
+    issues: list[str] = []  # concrete problems to fix, at most 5
+
+
+class ReviewAction(str, Enum):
+    approve = "approve"
+    edit_selection = "edit_selection"
+    edit_prompt = "edit_prompt"
+
+
+class ReviewDecision(BaseModel):
+    """What the user sends back when resuming a review pause."""
+
+    action: ReviewAction
+    selected_text: str | None = None  # copied from the Markdown view
+    comment: str = ""

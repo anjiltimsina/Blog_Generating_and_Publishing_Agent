@@ -11,3 +11,4 @@ tavily-python
 langchain-cerebras
 trafilatura
 pypdf
+markdown

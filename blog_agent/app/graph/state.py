@@ -45,13 +45,24 @@ class BlogState(TypedDict, total=False):
     # Generation
     draft_markdown: str
     draft_html: str
+    draft_body: str
+    cited_numbers: list[int]
 
     # Review
     human_feedback: dict | None
     evaluator_score: float
     review_loop_count: int
+    evaluator_issues: list[str]
+    review_notice: str
 
     # Control
     status: str
     error: str | None
     warnings: Annotated[list[str], operator.add]
+
+    # Output
+    publish_title: str
+    publish_description: str
+    publish_platforms: list[str]
+    exports: dict[str, str]
+    published: list[dict]
