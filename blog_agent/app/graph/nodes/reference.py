@@ -5,11 +5,9 @@ from app.services.reference import extract_url_text
 
 
 def process_references(state: BlogState) -> dict:
-    """Turn reference URLs into one text block + a source list.
-    Unreadable URLs become warnings, not errors."""
     parts = [state["reference_text"]] if state.get("reference_text") else []
-    warnings = list(state.get("warnings", []))
-    sources: list[Source] = []
+    warnings: list[str] = []
+    sources: list[dict] = []
 
     for url in state.get("reference_urls", []):
         text = extract_url_text(url)

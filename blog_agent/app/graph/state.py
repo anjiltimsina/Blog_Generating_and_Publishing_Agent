@@ -1,4 +1,5 @@
 from typing import Annotated, TypedDict
+import operator
 from app.schemas.blog import (
     HumanFeedback,
     ImageDensity,
@@ -38,6 +39,8 @@ class BlogState(TypedDict, total=False):
     sub_topics: list[dict]
     research_results: Annotated[dict[str, dict], merge_results]
     sources: Annotated[list[dict], merge_sources]
+    search_keywords: list[str]
+    research_depth: str
 
     # Generation
     draft_markdown: str
@@ -51,4 +54,4 @@ class BlogState(TypedDict, total=False):
     # Control
     status: str
     error: str | None
-    warnings: list[str]
+    warnings: Annotated[list[str], operator.add]

@@ -17,6 +17,12 @@ class Source(BaseModel):
     url: str
     title: str = ""
 
+class ResearchDepth(str, Enum):
+    low = "low"
+    medium = "medium"
+    high = "high"
+
+
 class BlogRequest(BaseModel):
     """What the user submits to start a run."""
 
@@ -25,11 +31,14 @@ class BlogRequest(BaseModel):
     num_sections: int = Field(default=5, ge=1, le=10)
     image_density: ImageDensity = ImageDensity.medium
     reference_urls: list[str] = []
+    search_keywords: list[str] = []
+    research_depth: ResearchDepth = ResearchDepth.medium
 
 class SubTopic(BaseModel):
     id: str
     title: str
     description: str = ""
+    keywords: list[str] = []
 
 class ResearchResult(BaseModel):
     """Output of one parallel worker. Self-contained, so retries are per sub-topic."""
@@ -64,3 +73,4 @@ class SearchQuery(BaseModel):
 class Verdict(BaseModel):
     score: float = Field(ge=0, le=1)
     feedback: str
+

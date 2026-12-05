@@ -1,17 +1,38 @@
+import logging
+
+from langgraph.types import Send
+
 from app.core.config import settings
+from app.graph.state import BlogState
 from app.llm.factory import ModelRole, get_llm, get_structured_llm
-from app.prompts.research import EVALUATE_PROMPT, QUERY_PROMPT, REFINE_PROMPT, RETRY_HINT
+from app.prompts.research import (
+    EVALUATE_PROMPT,
+    GLOBAL_KEYWORD_LINE,
+    TOPIC_KEYWORD_LINE,
+    QUERY_PROMPT,
+    REFINE_PROMPT,
+    RETRY_HINT,
+)
 from app.schemas.blog import ResearchResult, SearchQuery, Source, Verdict
 from app.services.search import search_web
 
+log = logging.getLogger(__name__)
 
-def _write_query(topic: str, sub_topic: dict, hint: str) -> str:
+
+def _write_query(topic: str, sub_topic: dict, global_keywords: list[str], hint: str) -> str:
+    lines = []
+    if global_keywords:
+        lines.append(GLOBAL_KEYWORD_LINE.format(keywords=", ".join(global_keywords)))
+    if sub_topic.get("keywords"):
+        lines.append(TOPIC_KEYWORD_LINE.format(keywords=", ".join(sub_topic["keywords"])))
     prompt = QUERY_PROMPT.format(
-        topic=topic, title=sub_topic["title"], description=sub_topic["description"], retry_hint=hint
+        topic=topic,
+        title=sub_topic["title"],
+        description=sub_topic["description"],
+        keyword_line="\n".join(lines),
+        retry_hint=hint,
     )
     return get_structured_llm(ModelRole.fast, SearchQuery).invoke(prompt).query
-
-
 
 def _refine(sub_topic: dict, results: list[dict]) -> str:
     numbered = "\n\n".join(
@@ -22,6 +43,7 @@ def _refine(sub_topic: dict, results: list[dict]) -> str:
     )
     return get_llm(ModelRole.fast).invoke(prompt).text
 
+
 def _evaluate(sub_topic: dict, notes: str) -> Verdict:
     prompt = EVALUATE_PROMPT.format(
         title=sub_topic["title"], description=sub_topic["description"], notes=notes
@@ -29,15 +51,18 @@ def _evaluate(sub_topic: dict, notes: str) -> Verdict:
     return get_structured_llm(ModelRole.evaluator, Verdict).invoke(prompt)
 
 
-def research_sub_topic(topic: str, sub_topic: dict, depth: str = "medium") -> dict:
+def research_sub_topic(
+    topic: str, sub_topic: dict, depth: str = "medium", user_keywords: list[str] | None = None
+) -> dict:
     """Research one sub-topic. Retries with a new query until the quality bar is met;
     after max attempts, returns the best attempt (never raises for low quality)."""
+    keywords = user_keywords or []
     best: dict | None = None
     queries: list[str] = []
     hint = ""
 
     for attempt in range(1, settings.max_research_loops + 1):
-        query = _write_query(topic, sub_topic, hint)
+        query = _write_query(topic, sub_topic, keywords, hint)
         queries.append(query)
 
         results = search_web(query, depth)
@@ -63,3 +88,43 @@ def research_sub_topic(topic: str, sub_topic: dict, depth: str = "medium") -> di
     best["attempts"] = attempt
     best["queries"] = queries
     return best
+
+
+def fan_out_research(state: BlogState) -> list[Send]:
+    """One parallel worker per approved sub-topic."""
+    return [
+        Send(
+            "research_worker",
+            {
+                "topic": state["topic"],
+                "sub_topic": sub_topic,
+                "depth": state.get("research_depth", "medium"),
+                "keywords": state.get("search_keywords", []),
+            },
+        )
+        for sub_topic in state["sub_topics"]
+    ]
+
+
+def research_worker(payload: dict) -> dict:
+    """Graph node: runs one sub-topic. Never crashes the whole run."""
+    sub_topic = payload["sub_topic"]
+    try:
+        result = research_sub_topic(
+            payload["topic"], sub_topic, payload["depth"], payload["keywords"]
+        )
+    except Exception:
+        log.exception("Research failed for sub-topic %s", sub_topic["id"])
+        failed = ResearchResult(sub_topic_id=sub_topic["id"]).model_dump()
+        return {
+            "research_results": {sub_topic["id"]: failed},
+            "warnings": [f"Research failed for '{sub_topic['title']}'."],
+        }
+
+    update: dict = {"research_results": {sub_topic["id"]: result}}
+    if result["quality_score"] < settings.research_quality_threshold:
+        update["warnings"] = [
+            f"Research for '{sub_topic['title']}' stayed below the quality bar "
+            f"(score {result['quality_score']:.2f} after {result['attempts']} attempts)."
+        ]
+    return update

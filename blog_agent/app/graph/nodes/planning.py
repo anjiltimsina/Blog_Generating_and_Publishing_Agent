@@ -12,7 +12,12 @@ REFERENCE_CHARS_FOR_PLANNER = 6000
 def _to_sub_topics(items: list[dict]) -> list[dict]:
     """Validate + assign ids in code (the LLM never invents ids)."""
     return [
-        SubTopic(id=f"t{i}", title=t["title"], description=t.get("description", "")).model_dump()
+            SubTopic(
+            id=f"t{i}",
+            title=t["title"],
+            description=t.get("description", ""),
+            keywords=t.get("keywords", []),
+        ).model_dump()
         for i, t in enumerate(items, start=1)
     ]
 
