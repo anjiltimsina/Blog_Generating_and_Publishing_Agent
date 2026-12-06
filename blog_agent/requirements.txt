@@ -12,3 +12,4 @@ langchain-cerebras
 trafilatura
 pypdf
 markdown
+python-multipart

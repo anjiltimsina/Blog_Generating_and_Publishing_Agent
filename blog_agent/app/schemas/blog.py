@@ -12,6 +12,7 @@ class RunStatus(str, Enum):
     waiting_for_approval = "waiting_for_approval"  # sub-topics or draft review
     completed = "completed"
     aborted = "aborted"
+    failed = "failed"
 
 class Source(BaseModel):
     url: str
@@ -26,13 +27,42 @@ class ResearchDepth(str, Enum):
 class BlogRequest(BaseModel):
     """What the user submits to start a run."""
 
-    topic: str
-    title: str | None = None
-    num_sections: int = Field(default=5, ge=1, le=10)
+    topic: str = Field(min_length=3, max_length=500)
+    title: str | None = Field(default=None, max_length=200)
+    num_sections: int = Field(default=settings.default_num_sections, ge=1, le=10)
     image_density: ImageDensity = ImageDensity.medium
-    reference_urls: list[str] = []
-    search_keywords: list[str] = []
     research_depth: ResearchDepth = ResearchDepth.medium
+    search_keywords: list[str] = Field(default=[], max_length=10)
+    reference_urls: list[str] = Field(default=[], max_length=10)
+
+    @field_validator("reference_urls")
+    @classmethod
+    def _http_only(cls, urls: list[str]) -> list[str]:
+        for url in urls:
+            if not url.startswith(("http://", "https://")):
+                raise ValueError(f"Not an http(s) URL: {url}")
+        return urls
+
+
+class SubTopicEdit(BaseModel):
+    title: str
+    description: str = ""
+    keywords: list[str] = []
+
+
+class SubTopicsDecision(BaseModel):
+    """Answer to 'approve_sub_topics'. Send sub_topics only if the user edited the list."""
+
+    approved: bool = True
+    sub_topics: list[SubTopicEdit] | None = None
+
+
+class OutputDecision(BaseModel):
+    """Answer to 'choose_output'. platforms=[] means download only."""
+
+    title: str | None = None
+    description: str | None = None
+    platforms: list[str] = []
 
 class SubTopic(BaseModel):
     id: str

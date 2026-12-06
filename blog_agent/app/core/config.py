@@ -1,13 +1,23 @@
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
-    database_url: str = ""
+    # Database (repr=False keeps secrets out of tracebacks and logs)
+    database_url: str = Field(
+        default="postgresql+psycopg://blog:blog@localhost:5432/blog_agent", repr=False
+    )
 
-    cerebras_api_key: str = ""
-    tavily_api_key: str = ""
+    @property
+    def psycopg_url(self) -> str:
+        """Same database in the plain form psycopg (and LangGraph) expect."""
+        return self.database_url.replace("postgresql+psycopg://", "postgresql://", 1)
+
+    # API keys
+    cerebras_api_key: str = Field(default="", repr=False)
+    tavily_api_key: str = Field(default="", repr=False)
 
     # Model IDs by role
     fast_model: str = ""
@@ -30,9 +40,9 @@ class Settings(BaseSettings):
 
     # Research concurrency (keeps us under provider rate limits)
     max_parallel_workers: int = 4
-    
+
     # Image generation (off until key + model are set)
-    image_api_key: str = ""
+    image_api_key: str = Field(default="", repr=False)
     image_model: str = ""
     image_base_url: str = "https://api.openai.com/v1"
     image_size: str = "1024x1024"
@@ -41,17 +51,10 @@ class Settings(BaseSettings):
     # Output and publishing
     exports_dir: str = "output"  # keep images_dir at "<exports_dir>/images"
     publish_as_draft: bool = True
-    devto_api_key: str = ""
-    wordpress_url: str = ""  # e.g. https://myblog.com
+    devto_api_key: str = Field(default="", repr=False)
+    wordpress_url: str = ""
     wordpress_user: str = ""
-    wordpress_app_password: str = ""
+    wordpress_app_password: str = Field(default="", repr=False)
 
-        # Output and publishing
-    exports_dir: str = "output"  # keep images_dir at "<exports_dir>/images"
-    publish_as_draft: bool = True
-    devto_api_key: str = ""
-    wordpress_url: str = ""  # e.g. https://myblog.com
-    wordpress_user: str = ""
-    wordpress_app_password: str = ""
 
 settings = Settings()

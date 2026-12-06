@@ -78,7 +78,7 @@ def build_graph(checkpointer=None):
     g.add_edge("publish_to_platforms", "complete_run")
     g.add_edge("complete_run", END)  # publishing plugs in here (Part 7)
 
-    return g.compile(checkpointer=checkpointer or InMemorySaver())
+    return g.compile(checkpointer=checkpointer if checkpointer is not None else InMemorySaver())
 
 
 def run_config(thread_id: str) -> dict:
