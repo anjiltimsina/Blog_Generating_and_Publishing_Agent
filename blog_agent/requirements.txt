@@ -13,3 +13,4 @@ trafilatura
 pypdf
 markdown
 python-multipart
+alembic
