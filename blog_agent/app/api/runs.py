@@ -1,0 +1,225 @@
+import json
+from pathlib import Path
+from typing import Literal
+
+from fastapi import APIRouter, BackgroundTasks, Body, Depends, File, Form, HTTPException, UploadFile
+from fastapi.responses import FileResponse
+from langgraph.types import Command
+from pydantic import BaseModel, Field, ValidationError
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.api.runtime import runtime
+from app.core.config import settings
+from app.db.models import Run
+from app.db.session import get_session
+from app.graph.builder import run_config
+from app.graph.nodes.output import publish_to_platforms
+from app.schemas.blog import (
+    BlogRequest,
+    ImageDensity,
+    OutputDecision,
+    ResearchDepth,
+    ReviewDecision,
+    RunStatus,
+    SubTopicsDecision,
+)
+from app.services.publishers import available_platforms
+from app.services.reference import extract_pdf_text
+from app.services.runs import claim_run, execute, pause_info
+
+router = APIRouter(prefix="/runs", tags=["runs"])
+
+MAX_PDFS = 3
+MAX_PDF_BYTES = 10 * 1024 * 1024
+WAITING = RunStatus.waiting_for_approval.value
+
+# which answer model belongs to which question the graph asks
+DECISIONS = {
+    "approve_sub_topics": SubTopicsDecision,
+    "review_blog": ReviewDecision,
+    "choose_output": OutputDecision,
+}
+MEDIA_TYPES = {"md": "text/markdown", "html": "text/html"}
+
+
+def _get_run(session: Session, run_id: str) -> Run:
+    run = session.get(Run, run_id)
+    if run is None:
+        raise HTTPException(404, "Run not found")
+    return run
+
+
+def _summary(run: Run) -> dict:
+    return {
+        "run_id": run.id,
+        "topic": run.topic,
+        "status": run.status,
+        "created_at": run.created_at.isoformat(),
+    }
+
+
+def _read_pdfs(files: list[UploadFile]) -> str:
+    files = [f for f in files if f.filename]  # Swagger sends an empty part when none is chosen
+    if len(files) > MAX_PDFS:
+        raise HTTPException(422, f"At most {MAX_PDFS} PDF files.")
+    parts = []
+    for f in files:
+        data = f.file.read(MAX_PDF_BYTES + 1)
+        if len(data) > MAX_PDF_BYTES:
+            raise HTTPException(413, f"'{f.filename}' is larger than {MAX_PDF_BYTES // 1024 // 1024} MB.")
+        if not data.startswith(b"%PDF"):
+            raise HTTPException(422, f"'{f.filename}' is not a PDF.")
+        try:
+            text = extract_pdf_text(data)
+        except Exception:
+            raise HTTPException(422, f"Could not read '{f.filename}'.")
+        if text:
+            parts.append(f"### Uploaded file: {Path(f.filename).name}\n{text}")
+    return "\n\n".join(parts)
+
+
+@router.post("", status_code=202)
+def start_run(
+    background: BackgroundTasks,
+    topic: str = Form(...),
+    title: str | None = Form(None),
+    num_sections: int = Form(settings.default_num_sections),
+    image_density: ImageDensity = Form(ImageDensity.medium),
+    research_depth: ResearchDepth = Form(ResearchDepth.medium),
+    search_keywords: list[str] = Form([]),
+    reference_urls: list[str] = Form([]),
+    pdfs: list[UploadFile] = File([]),
+    session: Session = Depends(get_session),
+):
+    try:
+        req = BlogRequest(
+            topic=topic,
+            title=title or None,
+            num_sections=num_sections,
+            image_density=image_density,
+            research_depth=research_depth,
+            search_keywords=[k.strip() for k in search_keywords if k.strip()],
+            reference_urls=[u.strip() for u in reference_urls if u.strip()],
+        )
+    except ValidationError as exc:
+        raise HTTPException(422, json.loads(exc.json()))
+
+    reference_text = _read_pdfs(pdfs)
+
+    run = Run(topic=req.topic, status=RunStatus.running.value)
+    session.add(run)
+    session.commit()
+
+    background.add_task(
+        execute,
+        run.id,
+        {
+            "topic": req.topic,
+            "title": req.title,
+            "num_sections": req.num_sections,
+            "image_density": req.image_density.value,
+            "research_depth": req.research_depth.value,
+            "search_keywords": req.search_keywords,
+            "reference_urls": req.reference_urls,
+            "reference_text": reference_text,
+        },
+    )
+    return {"run_id": run.id, "status": run.status}
+
+
+@router.get("")
+def list_runs(limit: int = 20, session: Session = Depends(get_session)):
+    rows = session.scalars(select(Run).order_by(Run.created_at.desc()).limit(min(limit, 100)))
+    return [_summary(r) for r in rows]
+
+
+@router.get("/{run_id}")
+def get_run(run_id: str, session: Session = Depends(get_session)):
+    run = _get_run(session, run_id)
+    snapshot = runtime.graph.get_state(run_config(run_id))
+    values = snapshot.values or {}
+    return {
+        **_summary(run),
+        "error": run.error,
+        "pause": pause_info(snapshot) if run.status == WAITING else None,
+        "warnings": values.get("warnings", []),
+        "downloads": sorted(values.get("exports", {})),
+        "publications": run.publications or [],
+    }
+
+
+@router.post("/{run_id}/resume", status_code=202)
+def resume_run(
+    run_id: str,
+    background: BackgroundTasks,
+    payload: dict = Body(...),
+    session: Session = Depends(get_session),
+):
+    run = _get_run(session, run_id)
+    if run.status != WAITING:
+        raise HTTPException(409, f"This run is '{run.status}', not waiting for an answer.")
+
+    pause = pause_info(runtime.graph.get_state(run_config(run_id)))
+    model = DECISIONS.get(pause["type"]) if pause else None
+    if model is None:
+        raise HTTPException(409, "This run has no pending question.")
+
+    try:
+        decision = model.model_validate(payload)
+    except ValidationError as exc:
+        raise HTTPException(422, json.loads(exc.json()))
+    if isinstance(decision, OutputDecision):
+        unknown = [p for p in decision.platforms if p not in available_platforms()]
+        if unknown:
+            raise HTTPException(422, f"Platforms not configured: {unknown}")
+
+    if not claim_run(session, run_id, {WAITING}):
+        raise HTTPException(409, "This run was just resumed by another request.")
+    background.add_task(
+        execute, run_id, Command(resume=decision.model_dump(mode="json", exclude_none=True))
+    )
+    return {"run_id": run_id, "status": RunStatus.running.value}
+
+
+@router.get("/{run_id}/files/{fmt}")
+def download(run_id: str, fmt: Literal["md", "html"], session: Session = Depends(get_session)):
+    _get_run(session, run_id)
+    values = runtime.graph.get_state(run_config(run_id)).values or {}
+    path = (values.get("exports") or {}).get(fmt)
+    if not path or not Path(path).is_file():
+        raise HTTPException(404, "That file is not available yet.")
+    return FileResponse(path, filename=Path(path).name, media_type=MEDIA_TYPES[fmt])
+
+
+class PublishRequest(BaseModel):
+    platforms: list[str] = Field(min_length=1)
+
+
+@router.post("/{run_id}/publish")
+def publish_again(run_id: str, body: PublishRequest, session: Session = Depends(get_session)):
+    """Publish a finished blog to more platforms, or retry a failed publish."""
+    run = _get_run(session, run_id)
+    if run.status != RunStatus.completed.value:
+        raise HTTPException(409, "Only completed runs can be published.")
+    unknown = [p for p in body.platforms if p not in available_platforms()]
+    if unknown:
+        raise HTTPException(422, f"Platforms not configured: {unknown}")
+
+    values = runtime.graph.get_state(run_config(run_id)).values
+    out = publish_to_platforms({**values, "publish_platforms": body.platforms})
+    run.publications = (run.publications or []) + out["published"]
+    session.commit()
+    return {"published": out["published"], "warnings": out["warnings"]}
+
+
+@router.post("/{run_id}/retry", status_code=202)
+def retry_run(run_id: str, background: BackgroundTasks, session: Session = Depends(get_session)):
+    """Continue a failed run from its last checkpoint."""
+    _get_run(session, run_id)
+    if not runtime.graph.get_state(run_config(run_id)).next:
+        raise HTTPException(409, "Nothing to continue; start a new run instead.")
+    if not claim_run(session, run_id, {RunStatus.failed.value}):
+        raise HTTPException(409, "Only failed runs can be retried.")
+    background.add_task(execute, run_id, None)
+    return {"run_id": run_id, "status": RunStatus.running.value}
