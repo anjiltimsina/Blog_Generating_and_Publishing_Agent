@@ -5,10 +5,15 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
+from app.api import auth as auth_api
 from app.api import runs as runs_api
 from app.api.runtime import runtime
-from app.db.models import Run
+from app.core.config import settings
+from app.core.security import create_access_token, hash_password
+from app.db.models import Run, User
 from app.db.session import Base, get_session
+
+PASSWORD = "correct-horse-1"
 
 
 class _Interrupt:
@@ -36,13 +41,38 @@ class FakeGraph:
         return _Snapshot(self.pause, self.next_nodes)
 
 
+class Api:
+    def __init__(self, app, Session, started):
+        self.app, self.Session, self.started = app, Session, started
+
+    def make_user(self, email="alice@mail.com") -> str:
+        with self.Session() as session:
+            user = User(email=email, password_hash=hash_password(PASSWORD))
+            session.add(user)
+            session.commit()
+            return user.id
+
+    def client_for(self, user_id: str) -> TestClient:
+        token = create_access_token(user_id)
+        return TestClient(self.app, headers={"Authorization": f"Bearer {token}"})
+
+    def make_run(self, user_id: str, status: str) -> str:
+        with self.Session() as session:
+            run = Run(topic="t", status=status, user_id=user_id)
+            session.add(run)
+            session.commit()
+            return run.id
+
+
 @pytest.fixture
-def client(monkeypatch):
+def api(monkeypatch):
+    monkeypatch.setattr(settings, "jwt_secret", "x" * 48)
     engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
     Base.metadata.create_all(engine)
     Session = sessionmaker(engine, expire_on_commit=False)
 
     app = FastAPI()
+    app.include_router(auth_api.router)
     app.include_router(runs_api.router)
 
     def override():
@@ -55,67 +85,108 @@ def client(monkeypatch):
     runtime.graph, runtime.session_factory = FakeGraph(), Session
     started = []
     monkeypatch.setattr(runs_api, "execute", lambda run_id, graph_input: started.append((run_id, graph_input)))
-    yield TestClient(app), Session, started
+    yield Api(app, Session, started)
     runtime.graph, runtime.session_factory = saved
 
 
-def _make_run(Session, status):
-    with Session() as session:
-        run = Run(topic="t", status=status)
-        session.add(run)
-        session.commit()
-        return run.id
+# ---------- login ----------
+
+def test_register_login_and_me(api):
+    c = TestClient(api.app)
+    assert c.post("/auth/register", json={"email": "Bob@Mail.com", "password": PASSWORD}).status_code == 201
+    login = c.post("/auth/login", data={"username": "bob@mail.com", "password": PASSWORD})
+    assert login.status_code == 200
+    me = c.get("/auth/me", headers={"Authorization": f"Bearer {login.json()['access_token']}"})
+    assert me.json()["email"] == "bob@mail.com"
 
 
-def test_unknown_run_is_404(client):
-    c, _, _ = client
-    assert c.get("/runs/nope").status_code == 404
+def test_duplicate_email_wrong_password_and_short_password(api):
+    c = TestClient(api.app)
+    body = {"email": "bob@mail.com", "password": PASSWORD}
+    assert c.post("/auth/register", json=body).status_code == 201
+    assert c.post("/auth/register", json=body).status_code == 409
+    assert c.post("/auth/register", json={"email": "x@mail.com", "password": "short"}).status_code == 422
+    assert c.post("/auth/login", data={"username": "bob@mail.com", "password": "wrong-password-1"}).status_code == 401
+    assert c.post("/auth/login", data={"username": "nobody@mail.com", "password": PASSWORD}).status_code == 401
 
 
-def test_start_run_returns_202_and_schedules_the_graph(client):
-    c, _, started = client
+def test_registration_can_be_closed(api, monkeypatch):
+    monkeypatch.setattr(settings, "allow_registration", False)
+    c = TestClient(api.app)
+    assert c.post("/auth/register", json={"email": "bob@mail.com", "password": PASSWORD}).status_code == 403
+
+
+# ---------- ownership and limits ----------
+
+def test_runs_require_a_token(api):
+    assert TestClient(api.app).get("/runs").status_code == 401
+    assert TestClient(api.app).post("/runs", data={"topic": "Solar in Nepal"}).status_code == 401
+
+
+def test_someone_elses_run_looks_like_it_does_not_exist(api):
+    alice, bob = api.make_user("alice@mail.com"), api.make_user("bob@mail.com")
+    run_id = api.make_run(alice, "completed")
+    assert api.client_for(alice).get(f"/runs/{run_id}").status_code == 200
+    assert api.client_for(bob).get(f"/runs/{run_id}").status_code == 404
+    assert api.client_for(bob).get("/runs").json() == []
+
+
+def test_daily_run_limit(api, monkeypatch):
+    monkeypatch.setattr(settings, "max_runs_per_day", 1)
+    c = api.client_for(api.make_user())
+    assert c.post("/runs", data={"topic": "Solar in Nepal"}).status_code == 202
+    assert c.post("/runs", data={"topic": "Wind in Nepal"}).status_code == 429
+
+
+# ---------- the run endpoints (as the owner) ----------
+
+def test_unknown_run_is_404(api):
+    assert api.client_for(api.make_user()).get("/runs/nope").status_code == 404
+
+
+def test_start_run_returns_202_and_schedules_the_graph(api):
+    c = api.client_for(api.make_user())
     r = c.post("/runs", data={"topic": "Solar in Nepal", "num_sections": "3"})
     assert r.status_code == 202
-    assert started[0][0] == r.json()["run_id"]
-    assert started[0][1]["num_sections"] == 3
+    assert api.started[0][0] == r.json()["run_id"]
+    assert api.started[0][1]["num_sections"] == 3
 
 
-def test_start_run_rejects_a_fake_pdf(client):
-    c, _, started = client
-    r = c.post(
+def test_start_run_rejects_a_fake_pdf_and_bad_input(api):
+    c = api.client_for(api.make_user())
+    fake = c.post(
         "/runs",
         data={"topic": "Solar in Nepal"},
         files={"pdfs": ("x.pdf", b"not a pdf", "application/pdf")},
     )
-    assert r.status_code == 422 and not started
-
-
-def test_start_run_rejects_bad_input(client):
-    c, _, _ = client
+    assert fake.status_code == 422
     assert c.post("/runs", data={"topic": "ab"}).status_code == 422
     assert c.post("/runs", data={"topic": "Solar in Nepal", "num_sections": "99"}).status_code == 422
+    assert not api.started
 
 
-def test_resume_is_refused_while_the_run_is_working(client):
-    c, Session, _ = client
-    run_id = _make_run(Session, "running")
-    assert c.post(f"/runs/{run_id}/resume", json={"approved": True}).status_code == 409
+def test_resume_is_refused_while_the_run_is_working(api):
+    user = api.make_user()
+    run_id = api.make_run(user, "running")
+    r = api.client_for(user).post(f"/runs/{run_id}/resume", json={"approved": True})
+    assert r.status_code == 409
 
 
-def test_resume_validates_the_answer_and_blocks_double_resume(client):
-    c, Session, started = client
+def test_resume_validates_the_answer_and_blocks_double_resume(api):
     runtime.graph = FakeGraph(pause={"type": "review_blog"})
-    run_id = _make_run(Session, "waiting_for_approval")
+    user = api.make_user()
+    c = api.client_for(user)
+    run_id = api.make_run(user, "waiting_for_approval")
 
     assert c.post(f"/runs/{run_id}/resume", json={"action": "dance"}).status_code == 422
-    assert not started
+    assert not api.started
 
     assert c.post(f"/runs/{run_id}/resume", json={"action": "approve"}).status_code == 202
-    assert len(started) == 1
+    assert len(api.started) == 1
     assert c.post(f"/runs/{run_id}/resume", json={"action": "approve"}).status_code == 409
 
 
-def test_only_failed_runs_can_be_retried(client):
-    c, Session, _ = client
-    run_id = _make_run(Session, "completed")
-    assert c.post(f"/runs/{run_id}/retry").status_code == 409
+def test_only_failed_runs_can_be_retried(api):
+    user = api.make_user()
+    run_id = api.make_run(user, "completed")
+    assert api.client_for(user).post(f"/runs/{run_id}/retry").status_code == 409

@@ -1,4 +1,5 @@
 import json
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Literal
 
@@ -6,12 +7,13 @@ from fastapi import APIRouter, BackgroundTasks, Body, Depends, File, Form, HTTPE
 from fastapi.responses import FileResponse
 from langgraph.types import Command
 from pydantic import BaseModel, Field, ValidationError
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.api.deps import get_current_user
 from app.api.runtime import runtime
 from app.core.config import settings
-from app.db.models import Run
+from app.db.models import Run, User
 from app.db.session import get_session
 from app.graph.builder import run_config
 from app.graph.nodes.output import publish_to_platforms
@@ -43,9 +45,10 @@ DECISIONS = {
 MEDIA_TYPES = {"md": "text/markdown", "html": "text/html"}
 
 
-def _get_run(session: Session, run_id: str) -> Run:
+def _get_run(session: Session, run_id: str, user: User) -> Run:
+    """Someone else's run looks exactly like a run that doesn't exist."""
     run = session.get(Run, run_id)
-    if run is None:
+    if run is None or run.user_id != user.id:
         raise HTTPException(404, "Run not found")
     return run
 
@@ -91,7 +94,15 @@ def start_run(
     reference_urls: list[str] = Form([]),
     pdfs: list[UploadFile] = File([]),
     session: Session = Depends(get_session),
+    user: User = Depends(get_current_user),
 ):
+    since = datetime.now(timezone.utc) - timedelta(days=1)
+    used_today = session.scalar(
+        select(func.count()).select_from(Run).where(Run.user_id == user.id, Run.created_at >= since)
+    )
+    if used_today >= settings.max_runs_per_day:
+        raise HTTPException(429, f"Daily limit of {settings.max_runs_per_day} runs reached.")
+
     try:
         req = BlogRequest(
             topic=topic,
@@ -107,7 +118,7 @@ def start_run(
 
     reference_text = _read_pdfs(pdfs)
 
-    run = Run(topic=req.topic, status=RunStatus.running.value)
+    run = Run(topic=req.topic, status=RunStatus.running.value, user_id=user.id)
     session.add(run)
     session.commit()
 
@@ -129,14 +140,27 @@ def start_run(
 
 
 @router.get("")
-def list_runs(limit: int = 20, session: Session = Depends(get_session)):
-    rows = session.scalars(select(Run).order_by(Run.created_at.desc()).limit(min(limit, 100)))
+def list_runs(
+    limit: int = 20,
+    session: Session = Depends(get_session),
+    user: User = Depends(get_current_user),
+):
+    rows = session.scalars(
+        select(Run)
+        .where(Run.user_id == user.id)
+        .order_by(Run.created_at.desc())
+        .limit(min(limit, 100))
+    )
     return [_summary(r) for r in rows]
 
 
 @router.get("/{run_id}")
-def get_run(run_id: str, session: Session = Depends(get_session)):
-    run = _get_run(session, run_id)
+def get_run(
+    run_id: str,
+    session: Session = Depends(get_session),
+    user: User = Depends(get_current_user),
+):
+    run = _get_run(session, run_id, user)
     snapshot = runtime.graph.get_state(run_config(run_id))
     values = snapshot.values or {}
     return {
@@ -155,8 +179,9 @@ def resume_run(
     background: BackgroundTasks,
     payload: dict = Body(...),
     session: Session = Depends(get_session),
+    user: User = Depends(get_current_user),
 ):
-    run = _get_run(session, run_id)
+    run = _get_run(session, run_id, user)
     if run.status != WAITING:
         raise HTTPException(409, f"This run is '{run.status}', not waiting for an answer.")
 
@@ -183,8 +208,13 @@ def resume_run(
 
 
 @router.get("/{run_id}/files/{fmt}")
-def download(run_id: str, fmt: Literal["md", "html"], session: Session = Depends(get_session)):
-    _get_run(session, run_id)
+def download(
+    run_id: str,
+    fmt: Literal["md", "html"],
+    session: Session = Depends(get_session),
+    user: User = Depends(get_current_user),
+):
+    _get_run(session, run_id, user)
     values = runtime.graph.get_state(run_config(run_id)).values or {}
     path = (values.get("exports") or {}).get(fmt)
     if not path or not Path(path).is_file():
@@ -197,9 +227,14 @@ class PublishRequest(BaseModel):
 
 
 @router.post("/{run_id}/publish")
-def publish_again(run_id: str, body: PublishRequest, session: Session = Depends(get_session)):
+def publish_again(
+    run_id: str,
+    body: PublishRequest,
+    session: Session = Depends(get_session),
+    user: User = Depends(get_current_user),
+):
     """Publish a finished blog to more platforms, or retry a failed publish."""
-    run = _get_run(session, run_id)
+    run = _get_run(session, run_id, user)
     if run.status != RunStatus.completed.value:
         raise HTTPException(409, "Only completed runs can be published.")
     unknown = [p for p in body.platforms if p not in available_platforms()]
@@ -214,9 +249,14 @@ def publish_again(run_id: str, body: PublishRequest, session: Session = Depends(
 
 
 @router.post("/{run_id}/retry", status_code=202)
-def retry_run(run_id: str, background: BackgroundTasks, session: Session = Depends(get_session)):
+def retry_run(
+    run_id: str,
+    background: BackgroundTasks,
+    session: Session = Depends(get_session),
+    user: User = Depends(get_current_user),
+):
     """Continue a failed run from its last checkpoint."""
-    _get_run(session, run_id)
+    _get_run(session, run_id, user)
     if not runtime.graph.get_state(run_config(run_id)).next:
         raise HTTPException(409, "Nothing to continue; start a new run instead.")
     if not claim_run(session, run_id, {RunStatus.failed.value}):

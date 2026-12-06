@@ -14,3 +14,6 @@ pypdf
 markdown
 python-multipart
 alembic
+argon2-cffi
+PyJWT
+email-validator

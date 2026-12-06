@@ -4,15 +4,32 @@ import httpx
 
 c = httpx.Client(base_url="http://127.0.0.1:8000", timeout=60)
 
+EMAIL, PASSWORD = "tester@mail.com", "a-long-test-password"
+c.post("/auth/register", json={"email": EMAIL, "password": PASSWORD})  # 409 if it already exists: fine
+login = c.post("/auth/login", data={"username": EMAIL, "password": PASSWORD})
+login.raise_for_status()
+c.headers["Authorization"] = f"Bearer {login.json()['access_token']}"
+
+
+def post(url: str, **kwargs) -> httpx.Response:
+    response = c.post(url, **kwargs)
+    if response.status_code >= 400:
+        raise SystemExit(f"{url} -> {response.status_code}: {response.text[:300]}")
+    return response
+
 
 def wait(run_id: str) -> dict:
     """Poll until the run needs an answer, finishes, or fails."""
+    start = time.time()
     while True:
         run = c.get(f"/runs/{run_id}").json()
+        if run["status"] == "failed":
+            raise SystemExit(f"\nRun failed: {run['error']}")
         if run["status"] != "running":
+            print()
             return run
+        print(f"   ...working ({int(time.time() - start)}s)", end="\r")
         time.sleep(3)
-
 
 run_id = c.post(
     "/runs",

@@ -56,5 +56,11 @@ class Settings(BaseSettings):
     wordpress_user: str = ""
     wordpress_app_password: str = Field(default="", repr=False)
 
+    # Authentication
+    jwt_secret: str = Field(default="", repr=False)
+    access_token_minutes: int = 60
+    allow_registration: bool = True
+    max_runs_per_day: int = 5  # per user: every run costs LLM and search credits
+
 
 settings = Settings()
