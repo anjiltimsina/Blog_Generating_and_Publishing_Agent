@@ -1,15 +1,19 @@
+import os
 import time
 
 import httpx
 
-c = httpx.Client(base_url="http://127.0.0.1:8000", timeout=60)
+BASE = os.environ.get("API_URL", "http://127.0.0.1:8000")
+EMAIL = os.environ.get("API_EMAIL", "tester@mail.com")
+PASSWORD = os.environ.get("API_PASSWORD", "a-long-test-password")
 
-EMAIL, PASSWORD = "tester@mail.com", "a-long-test-password"
-c.post("/auth/register", json={"email": EMAIL, "password": PASSWORD})  # 409 if it already exists: fine
+c = httpx.Client(base_url=BASE, timeout=120)  # a sleeping free server needs ~1 minute to wake
+print("testing", BASE)
+
+c.post("/auth/register", json={"email": EMAIL, "password": PASSWORD})  # ignored if closed or existing
 login = c.post("/auth/login", data={"username": EMAIL, "password": PASSWORD})
 login.raise_for_status()
 c.headers["Authorization"] = f"Bearer {login.json()['access_token']}"
-
 
 def post(url: str, **kwargs) -> httpx.Response:
     response = c.post(url, **kwargs)

@@ -60,6 +60,8 @@ class Settings(BaseSettings):
     jwt_secret: str = Field(default="", repr=False)
     access_token_minutes: int = 60
     allow_registration: bool = True
+    # Encrypts users' publishing credentials. Changing it disconnects every account.
+    encryption_key: str = Field(default="", repr=False)
     max_runs_per_day: int = 5  # per user: every run costs LLM and search credits
 
     # Browser origins allowed to call the API, comma-separated. Empty = none.
