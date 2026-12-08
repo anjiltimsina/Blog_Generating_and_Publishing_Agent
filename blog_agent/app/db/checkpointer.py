@@ -13,6 +13,7 @@ def create_checkpointer() -> tuple[PostgresSaver, ConnectionPool]:
         max_size=10,
         kwargs={"autocommit": True, "prepare_threshold": 0, "row_factory": dict_row},
         open=False,
+        check=ConnectionPool.check_connection,  # drops dead connections after Neon sleeps
     )
     pool.open()
     saver = PostgresSaver(pool)

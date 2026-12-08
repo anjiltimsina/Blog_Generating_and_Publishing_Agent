@@ -4,7 +4,9 @@ from pathlib import Path
 from typing import Literal
 
 from fastapi import APIRouter, BackgroundTasks, Body, Depends, File, Form, HTTPException, UploadFile
-from fastapi.responses import FileResponse
+from fastapi import Response
+from app.services.blog_format import build_html_page, extract_title, slugify
+
 from langgraph.types import Command
 from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy import func, select
@@ -168,7 +170,7 @@ def get_run(
         "error": run.error,
         "pause": pause_info(snapshot) if run.status == WAITING else None,
         "warnings": values.get("warnings", []),
-        "downloads": sorted(values.get("exports", {})),
+        "downloads": ["md", "html"] if values.get("draft_markdown") else [],
         "publications": run.publications or [],
     }
 
@@ -214,13 +216,23 @@ def download(
     session: Session = Depends(get_session),
     user: User = Depends(get_current_user),
 ):
+    """Built from the saved draft, so it works even after the server restarts."""
     _get_run(session, run_id, user)
     values = runtime.graph.get_state(run_config(run_id)).values or {}
-    path = (values.get("exports") or {}).get(fmt)
-    if not path or not Path(path).is_file():
-        raise HTTPException(404, "That file is not available yet.")
-    return FileResponse(path, filename=Path(path).name, media_type=MEDIA_TYPES[fmt])
+    markdown_text = values.get("draft_markdown")
+    if not markdown_text:
+        raise HTTPException(404, "There is no draft to download yet.")
 
+    title = values.get("publish_title") or extract_title(markdown_text)
+    if fmt == "md":
+        body = markdown_text
+    else:
+        body = build_html_page(title, values.get("publish_description", ""), values.get("draft_html", ""))
+    return Response(
+        body,
+        media_type=f"{MEDIA_TYPES[fmt]}; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{slugify(title)}.{fmt}"'},
+    )
 
 class PublishRequest(BaseModel):
     platforms: list[str] = Field(min_length=1)

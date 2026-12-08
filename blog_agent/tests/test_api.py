@@ -27,19 +27,18 @@ class _Task:
 
 
 class _Snapshot:
-    def __init__(self, pause, next_nodes):
-        self.values = {}
+    def __init__(self, pause, next_nodes, values=None):
+        self.values = values or {}
         self.tasks = (_Task(pause),) if pause else ()
         self.next = next_nodes
 
 
 class FakeGraph:
-    def __init__(self, pause=None, next_nodes=("x",)):
-        self.pause, self.next_nodes = pause, next_nodes
+    def __init__(self, pause=None, next_nodes=("x",), values=None):
+        self.pause, self.next_nodes, self.values = pause, next_nodes, values
 
     def get_state(self, config):
-        return _Snapshot(self.pause, self.next_nodes)
-
+        return _Snapshot(self.pause, self.next_nodes, self.values)
 
 class Api:
     def __init__(self, app, Session, started):
@@ -197,3 +196,17 @@ def test_login_is_rate_limited(api):
     codes = [c.post("/auth/login", data=bad).status_code for _ in range(12)]
     assert codes[:10] == [401] * 10
     assert codes[10] == 429
+
+
+def test_download_is_built_from_the_saved_draft(api):
+    runtime.graph = FakeGraph(
+        values={"draft_markdown": "# My Blog\n\nHi", "draft_html": "<h1>My Blog</h1>", "publish_description": "d"}
+    )
+    user = api.make_user()
+    run_id = api.make_run(user, "completed")
+    c = api.client_for(user)
+
+    md = c.get(f"/runs/{run_id}/files/md")
+    assert md.status_code == 200 and md.text.startswith("# My Blog")
+    assert "my-blog.md" in md.headers["content-disposition"]
+    assert "<title>My Blog</title>" in c.get(f"/runs/{run_id}/files/html").text
