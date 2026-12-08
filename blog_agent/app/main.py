@@ -5,6 +5,7 @@ from fastapi import FastAPI
 from fastapi.responses import RedirectResponse
 
 from app.api.auth import router as auth_router
+from app.api.integrations import router as integrations_router
 from app.api.runs import router as runs_router
 from app.api.runtime import start_runtime, stop_runtime
 from app.core.cors import configure_cors
@@ -30,6 +31,7 @@ configure_cors(app)
 
 app.include_router(runs_router)
 app.include_router(auth_router)
+app.include_router(integrations_router)
 
 
 @app.get("/", include_in_schema=False)

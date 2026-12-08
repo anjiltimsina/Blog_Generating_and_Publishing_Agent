@@ -64,5 +64,7 @@ class BlogState(TypedDict, total=False):
     publish_title: str
     publish_description: str
     publish_platforms: list[str]
+    publish_as_draft: bool
+    user_id: str  # whose publishing accounts to use (credentials are never stored in state)
     exports: dict[str, str]
     published: list[dict]

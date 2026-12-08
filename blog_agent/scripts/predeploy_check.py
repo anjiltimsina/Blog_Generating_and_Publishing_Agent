@@ -33,7 +33,13 @@ check(
 )
 report("OK" if not settings.allow_registration else "WARN", "ALLOW_REGISTRATION=false (invite-only)")
 report("OK" if settings.max_runs_per_day <= 5 else "WARN", f"MAX_RUNS_PER_DAY is {settings.max_runs_per_day}")
-report("OK" if settings.publish_as_draft else "WARN", "PUBLISH_AS_DRAFT=true (safe default)")
+try:
+    from app.core.crypto import require_encryption_key
+
+    require_encryption_key()
+    check(True, "ENCRYPTION_KEY is set and valid")
+except RuntimeError:
+    check(False, "ENCRYPTION_KEY is set and valid")
 
 local_db = any(h in settings.database_url for h in ("localhost", "127.0.0.1", "@db:"))
 if not local_db:

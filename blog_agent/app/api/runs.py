@@ -28,7 +28,7 @@ from app.schemas.blog import (
     RunStatus,
     SubTopicsDecision,
 )
-from app.services.publishers import available_platforms
+from app.services.integrations import connected_platforms
 from app.services.reference import extract_pdf_text
 from app.services.runs import claim_run, execute, pause_info
 
@@ -136,6 +136,7 @@ def start_run(
             "search_keywords": req.search_keywords,
             "reference_urls": req.reference_urls,
             "reference_text": reference_text,
+            "user_id": user.id,
         },
     )
     return {"run_id": run.id, "status": run.status}
@@ -197,9 +198,9 @@ def resume_run(
     except ValidationError as exc:
         raise HTTPException(422, json.loads(exc.json()))
     if isinstance(decision, OutputDecision):
-        unknown = [p for p in decision.platforms if p not in available_platforms()]
+        unknown = [p for p in decision.platforms if p not in connected_platforms(session, user.id)]
         if unknown:
-            raise HTTPException(422, f"Platforms not configured: {unknown}")
+            raise HTTPException(422, f"Platforms not connected to your account: {unknown}")
 
     if not claim_run(session, run_id, {WAITING}):
         raise HTTPException(409, "This run was just resumed by another request.")
@@ -236,6 +237,7 @@ def download(
 
 class PublishRequest(BaseModel):
     platforms: list[str] = Field(min_length=1)
+    publish_as_draft: bool = True
 
 
 @router.post("/{run_id}/publish")
@@ -249,12 +251,19 @@ def publish_again(
     run = _get_run(session, run_id, user)
     if run.status != RunStatus.completed.value:
         raise HTTPException(409, "Only completed runs can be published.")
-    unknown = [p for p in body.platforms if p not in available_platforms()]
+    unknown = [p for p in body.platforms if p not in connected_platforms(session, user.id)]
     if unknown:
-        raise HTTPException(422, f"Platforms not configured: {unknown}")
+        raise HTTPException(422, f"Platforms not connected to your account: {unknown}")
 
     values = runtime.graph.get_state(run_config(run_id)).values
-    out = publish_to_platforms({**values, "publish_platforms": body.platforms})
+    out = publish_to_platforms(
+        {
+            **values,
+            "user_id": user.id,  # runs started before this update have no user_id in state
+            "publish_platforms": body.platforms,
+            "publish_as_draft": body.publish_as_draft,
+        }
+    )
     run.publications = (run.publications or []) + out["published"]
     session.commit()
     return {"published": out["published"], "warnings": out["warnings"]}

@@ -50,11 +50,7 @@ class Settings(BaseSettings):
 
     # Output and publishing
     exports_dir: str = "output"  # keep images_dir at "<exports_dir>/images"
-    publish_as_draft: bool = True
-    devto_api_key: str = Field(default="", repr=False)
-    wordpress_url: str = ""
-    wordpress_user: str = ""
-    wordpress_app_password: str = Field(default="", repr=False)
+    # Publishing credentials are per user now (see app/services/integrations.py)
 
     # Authentication
     jwt_secret: str = Field(default="", repr=False)

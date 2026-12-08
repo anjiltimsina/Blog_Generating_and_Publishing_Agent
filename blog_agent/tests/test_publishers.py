@@ -1,0 +1,80 @@
+import httpx
+import pytest
+
+from app.services.integrations import Credentials
+from app.services.publishers import devto, wordpress
+from app.services.publishers.base import PublisherError
+
+WP = wordpress.WordPressPublisher()
+DEV = devto.DevToPublisher()
+
+
+def _fake_get(status, body=None, calls=None):
+    def get(url, **kwargs):
+        if calls is not None:
+            calls.append((url, kwargs))
+        return httpx.Response(status, json=body or {}, request=httpx.Request("GET", url))
+    return get
+
+
+@pytest.mark.parametrize(
+    "settings",
+    [
+        {"url": "http://myblog.com", "username": "me"},  # not https
+        {"url": "https://myblog.com", "username": ""},
+        {"url": "", "username": "me"},
+    ],
+)
+def test_wordpress_settings_are_validated(settings):
+    with pytest.raises(PublisherError):
+        WP.clean_settings(settings)
+
+
+def test_wordpress_settings_are_normalized():
+    assert WP.clean_settings({"url": " https://myblog.com/ ", "username": " me "}) == {
+        "url": "https://myblog.com",
+        "username": "me",
+    }
+
+
+@pytest.mark.parametrize("url", ["https://localhost", "https://127.0.0.1", "https://192.168.1.5"])
+def test_wordpress_never_calls_internal_addresses(monkeypatch, url):
+    calls = []
+    monkeypatch.setattr(wordpress.httpx, "get", _fake_get(200, calls=calls))
+    with pytest.raises(PublisherError, match="public"):
+        WP.verify(Credentials("wordpress", {"url": url, "username": "me"}, "pw"))
+    assert calls == []
+
+
+def test_wordpress_verify_ok_and_wrong_password(monkeypatch):
+    monkeypatch.setattr(wordpress, "is_public_http_url", lambda url: True)
+    creds = Credentials("wordpress", {"url": "https://myblog.com", "username": "me"}, "pw")
+
+    calls = []
+    monkeypatch.setattr(wordpress.httpx, "get", _fake_get(200, {"name": "Anjil"}, calls))
+    assert WP.verify(creds) == "Anjil"
+    url, kwargs = calls[0]
+    assert url == "https://myblog.com/wp-json/wp/v2/users/me" and kwargs["auth"] == ("me", "pw")
+
+    monkeypatch.setattr(wordpress.httpx, "get", _fake_get(401))
+    with pytest.raises(PublisherError, match="rejected"):
+        WP.verify(creds)
+
+
+def test_devto_verify(monkeypatch):
+    creds = Credentials("devto", {}, "key-123")
+    calls = []
+    monkeypatch.setattr(devto.httpx, "get", _fake_get(200, {"username": "anjil"}, calls))
+    assert DEV.verify(creds) == "anjil"
+    assert calls[0][1]["headers"]["api-key"] == "key-123"
+
+    monkeypatch.setattr(devto.httpx, "get", _fake_get(401))
+    with pytest.raises(PublisherError, match="rejected"):
+        DEV.verify(creds)
+
+
+def test_error_messages_never_contain_the_secret(monkeypatch):
+    monkeypatch.setattr(devto.httpx, "get", _fake_get(500))
+    with pytest.raises(PublisherError) as exc:
+        DEV.verify(Credentials("devto", {}, "super-secret-key"))
+    assert "super-secret-key" not in str(exc.value)

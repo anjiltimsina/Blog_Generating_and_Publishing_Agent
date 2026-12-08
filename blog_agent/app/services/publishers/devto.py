@@ -1,31 +1,42 @@
 import httpx
 
-from app.core.config import settings
-from app.services.publishers.base import Publisher, PublishResult
+from app.services.integrations import Credentials
+from app.services.publishers.base import Post, Publisher, PublisherError, PublishResult
+
+API = "https://dev.to/api"
+ACCEPT = "application/vnd.forem.api-v1+json"
 
 
 class DevToPublisher(Publisher):
     name = "devto"
 
-    def is_configured(self) -> bool:
-        return bool(settings.devto_api_key)
+    def _headers(self, creds: Credentials) -> dict:
+        return {"api-key": creds.secret, "accept": ACCEPT}
 
-    def publish(self, title: str, description: str, markdown: str, html: str) -> PublishResult:
+    def verify(self, creds: Credentials) -> str:
+        try:
+            response = httpx.get(f"{API}/users/me", headers=self._headers(creds), timeout=15)
+        except httpx.HTTPError:
+            raise PublisherError("Could not reach dev.to. Try again in a moment.") from None
+        if response.status_code == 401:
+            raise PublisherError("dev.to rejected this API key.")
+        if response.status_code != 200:
+            raise PublisherError(f"dev.to answered with status {response.status_code}.")
+        return response.json().get("username") or "dev.to account"
+
+    def publish(self, creds: Credentials, post: Post, draft: bool) -> PublishResult:
         response = httpx.post(
-            "https://dev.to/api/articles",
-            headers={
-                "api-key": settings.devto_api_key,
-                "accept": "application/vnd.forem.api-v1+json",
-            },
+            f"{API}/articles",
+            headers=self._headers(creds),
             json={
                 "article": {
-                    "title": title,
-                    "body_markdown": markdown,
-                    "description": description,
-                    "published": not settings.publish_as_draft,
+                    "title": post.title,
+                    "body_markdown": post.markdown,
+                    "description": post.description,
+                    "published": not draft,
                 }
             },
             timeout=30,
         )
         response.raise_for_status()
-        return PublishResult(self.name, response.json().get("url"), settings.publish_as_draft)
+        return PublishResult(self.name, response.json().get("url"), draft)

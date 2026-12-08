@@ -1,4 +1,5 @@
 import pytest
+from cryptography.fernet import Fernet
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
@@ -6,6 +7,7 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app.api import auth as auth_api
+from app.api import integrations as integrations_api
 from app.api import runs as runs_api
 from app.api.runtime import runtime
 from app.core.config import settings
@@ -66,6 +68,7 @@ class Api:
 @pytest.fixture
 def api(monkeypatch):
     monkeypatch.setattr(settings, "jwt_secret", "x" * 48)
+    monkeypatch.setattr(settings, "encryption_key", Fernet.generate_key().decode())
     engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
     Base.metadata.create_all(engine)
     Session = sessionmaker(engine, expire_on_commit=False)
@@ -73,6 +76,7 @@ def api(monkeypatch):
     app = FastAPI()
     app.include_router(auth_api.router)
     app.include_router(runs_api.router)
+    app.include_router(integrations_api.router)
 
     def override():
         with Session() as session:
@@ -149,6 +153,7 @@ def test_start_run_returns_202_and_schedules_the_graph(api):
     assert r.status_code == 202
     assert api.started[0][0] == r.json()["run_id"]
     assert api.started[0][1]["num_sections"] == 3
+    assert api.started[0][1]["user_id"]  # publishing uses the run owner's accounts
 
 
 def test_start_run_rejects_a_fake_pdf_and_bad_input(api):
@@ -210,3 +215,59 @@ def test_download_is_built_from_the_saved_draft(api):
     assert md.status_code == 200 and md.text.startswith("# My Blog")
     assert "my-blog.md" in md.headers["content-disposition"]
     assert "<title>My Blog</title>" in c.get(f"/runs/{run_id}/files/html").text
+
+
+# ---------- per-user publishing accounts ----------
+
+@pytest.fixture
+def devto_verify(monkeypatch):
+    """dev.to accepts only the key 'good-key'."""
+    from app.services.publishers import PUBLISHERS, PublisherError
+
+    def verify(creds):
+        if creds.secret != "good-key":
+            raise PublisherError("dev.to rejected this API key.")
+        return "anjil"
+
+    monkeypatch.setattr(PUBLISHERS["devto"], "verify", verify)
+
+
+def test_connect_list_and_disconnect_devto(api, devto_verify):
+    alice, bob = api.make_user(), api.make_user("bob@mail.com")
+    c = api.client_for(alice)
+
+    assert c.put("/me/integrations/devto", json={"api_key": "bad-key"}).status_code == 422
+    r = c.put("/me/integrations/devto", json={"api_key": "good-key"})
+    assert r.status_code == 200 and r.json()["account"] == "anjil"
+
+    listed = c.get("/me/integrations")
+    assert [i["platform"] for i in listed.json()] == ["devto"]
+    assert "good-key" not in listed.text  # secrets are never returned
+    assert api.client_for(bob).get("/me/integrations").json() == []
+
+    assert c.delete("/me/integrations/devto").status_code == 204
+    assert c.delete("/me/integrations/devto").status_code == 404
+    assert c.get("/me/integrations").json() == []
+
+
+def test_wordpress_rejects_non_https_urls(api):
+    c = api.client_for(api.make_user())
+    r = c.put(
+        "/me/integrations/wordpress",
+        json={"url": "http://myblog.com", "username": "me", "app_password": "x"},
+    )
+    assert r.status_code == 422 and "https" in r.text
+
+
+def test_can_only_publish_to_your_own_connected_platforms(api, devto_verify):
+    runtime.graph = FakeGraph(pause={"type": "choose_output"})
+    user = api.make_user()
+    c = api.client_for(user)
+    run_id = api.make_run(user, "waiting_for_approval")
+
+    assert c.post(f"/runs/{run_id}/resume", json={"platforms": ["devto"]}).status_code == 422
+    c.put("/me/integrations/devto", json={"api_key": "good-key"})
+    r = c.post(f"/runs/{run_id}/resume", json={"platforms": ["devto"], "publish_as_draft": False})
+    assert r.status_code == 202
+    assert api.started[-1][1].resume == {"platforms": ["devto"], "publish_as_draft": False}
+

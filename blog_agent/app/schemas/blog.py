@@ -141,3 +141,4 @@ class OutputDecision(BaseModel):
     title: str | None = None
     description: str | None = None
     platforms: list[str] = []
+    publish_as_draft: bool = True
