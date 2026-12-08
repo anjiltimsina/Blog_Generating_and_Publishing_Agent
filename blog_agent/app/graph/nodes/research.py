@@ -1,4 +1,6 @@
 import logging
+import logging
+import time
 
 from langgraph.types import Send
 
@@ -51,26 +53,58 @@ def _evaluate(sub_topic: dict, notes: str) -> Verdict:
     return get_structured_llm(ModelRole.evaluator, Verdict).invoke(prompt)
 
 
+def _call(step: str, sub_topic: dict, fn, *args):
+    """Run one external call, retrying briefly on errors (rate limits, timeouts,
+    a malformed structured answer). Re-raises after the last try."""
+    tries = settings.research_call_retries + 1
+    for i in range(1, tries + 1):
+        try:
+            return fn(*args)
+        except Exception as exc:
+            if i == tries:
+                raise
+            log.warning(
+                "Research step '%s' failed for sub-topic %s (try %d/%d): %s: %s",
+                step, sub_topic["id"], i, tries, type(exc).__name__, exc,
+            )
+            time.sleep(settings.research_retry_wait_seconds * i)
+
+
 def research_sub_topic(
     topic: str, sub_topic: dict, depth: str = "medium", user_keywords: list[str] | None = None
 ) -> dict:
     """Research one sub-topic. Retries with a new query until the quality bar is met;
-    after max attempts, returns the best attempt (never raises for low quality)."""
+    after max attempts, returns the best attempt (never raises for low quality).
+    A failed attempt never throws away an earlier good one. Raises only if every
+    attempt failed."""
     keywords = user_keywords or []
     best: dict | None = None
     queries: list[str] = []
     hint = ""
+    last_error: Exception | None = None
 
     for attempt in range(1, settings.max_research_loops + 1):
-        query = _write_query(topic, sub_topic, keywords, hint)
-        queries.append(query)
+        step = "write_query"
+        try:
+            query = _call(step, sub_topic, _write_query, topic, sub_topic, keywords, hint)
+            queries.append(query)
 
-        results = search_web(query, depth)
-        if results:
-            notes = _refine(sub_topic, results)
-            verdict = _evaluate(sub_topic, notes)
-        else:
-            notes, verdict = "", Verdict(score=0.0, feedback="The search returned no results.")
+            step = "search"
+            results = _call(step, sub_topic, search_web, query, depth)
+            if results:
+                step = "refine"
+                notes = _call(step, sub_topic, _refine, sub_topic, results)
+                step = "evaluate"
+                verdict = _call(step, sub_topic, _evaluate, sub_topic, notes)
+            else:
+                notes, verdict = "", Verdict(score=0.0, feedback="The search returned no results.")
+        except Exception as exc:
+            last_error = exc
+            log.exception(
+                "Research attempt %d failed at step '%s' for sub-topic %s",
+                attempt, step, sub_topic["id"],
+            )
+            continue  # keep the best result so far and try a fresh attempt
 
         candidate = ResearchResult(
             sub_topic_id=sub_topic["id"],
@@ -85,10 +119,12 @@ def research_sub_topic(
             break
         hint = RETRY_HINT.format(query=query, feedback=verdict.feedback)
 
+    if best is None:
+        raise RuntimeError(f"All {attempt} research attempts failed") from last_error
+
     best["attempts"] = attempt
     best["queries"] = queries
     return best
-
 
 def fan_out_research(state: BlogState) -> list[Send]:
     """One parallel worker per approved sub-topic."""

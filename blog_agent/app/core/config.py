@@ -40,6 +40,9 @@ class Settings(BaseSettings):
 
     # Research concurrency (keeps us under provider rate limits)
     max_parallel_workers: int = 4
+    # Retries for each external call inside a research attempt (LLM, search)
+    research_call_retries: int = 2
+    research_retry_wait_seconds: float = 2.0
 
     # Image generation (off until key + model are set)
     image_api_key: str = Field(default="", repr=False)
