@@ -190,3 +190,10 @@ def test_only_failed_runs_can_be_retried(api):
     user = api.make_user()
     run_id = api.make_run(user, "completed")
     assert api.client_for(user).post(f"/runs/{run_id}/retry").status_code == 409
+
+def test_login_is_rate_limited(api):
+    c = TestClient(api.app)
+    bad = {"username": "x@mail.com", "password": "wrong-password-1"}
+    codes = [c.post("/auth/login", data=bad).status_code for _ in range(12)]
+    assert codes[:10] == [401] * 10
+    assert codes[10] == 429

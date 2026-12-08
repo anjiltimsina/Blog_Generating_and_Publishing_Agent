@@ -9,6 +9,9 @@ from app.services.runs import mark_stale_runs_failed
 from fastapi.responses import RedirectResponse
 from app.api.auth import router as auth_router
 from app.core.security import require_jwt_secret
+from app.core.cors import configure_cors
+
+
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
@@ -27,6 +30,10 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Blog Agent", lifespan=lifespan)
+
+app = FastAPI(title="Blog Agent", lifespan=lifespan)
+configure_cors(app)
+
 app.include_router(runs_router)
 app.include_router(auth_router)
 

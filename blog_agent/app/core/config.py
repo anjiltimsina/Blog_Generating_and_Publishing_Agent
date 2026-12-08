@@ -62,5 +62,8 @@ class Settings(BaseSettings):
     allow_registration: bool = True
     max_runs_per_day: int = 5  # per user: every run costs LLM and search credits
 
+    # Browser origins allowed to call the API, comma-separated. Empty = none.
+    cors_origins: str = ""
+
 
 settings = Settings()
