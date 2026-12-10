@@ -162,6 +162,15 @@ export const publishRun = (id: string, platforms: string[], publishAsDraft: bool
     body: json({ platforms, publish_as_draft: publishAsDraft }),
   })
 
+  /** The finished blog as Markdown, for reading it in the app. */
+export async function getRunMarkdown(id: string): Promise<string> {
+  const response = await fetch(`${BASE}/runs/${id}/files/md`, {
+    headers: { Authorization: `Bearer ${tokenStore.get() ?? ''}` },
+  })
+  if (!response.ok) throw new ApiError(response.status, 'Could not load the blog')
+  return response.text()
+}
+
 /** Downloads need the login token, so fetch the file and hand it to the browser. */
 export async function downloadFile(id: string, fmt: 'md' | 'html'): Promise<void> {
   const response = await fetch(`${BASE}/runs/${id}/files/${fmt}`, {
