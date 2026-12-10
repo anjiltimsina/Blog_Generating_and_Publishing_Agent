@@ -11,6 +11,8 @@ type Props = {
   onAnswer: (answer: unknown) => Promise<void>
 }
 
+const TITLE_LIMIT = 128 // dev.to refuses longer titles
+
 /** Final title and description, and where to publish (nothing chosen = download only). */
 export function OutputStep({ title, description, platforms, onAnswer }: Props) {
   const [t, setT] = useState(title)
@@ -19,6 +21,7 @@ export function OutputStep({ title, description, platforms, onAnswer }: Props) {
   const [draft, setDraft] = useState(true)
   const [busy, setBusy] = useState(false)
 
+  const tooLong = t.trim().length > TITLE_LIMIT
   const toggle = (p: string) => setChosen((all) => (all.includes(p) ? all.filter((x) => x !== p) : [...all, p]))
 
   async function finish() {
@@ -31,8 +34,12 @@ export function OutputStep({ title, description, platforms, onAnswer }: Props) {
   return (
     <Section title="Title and publishing">
       <div className="border-t border-line">
-        <Field label="Title">
+        <Field label="Title" hint={`At most ${TITLE_LIMIT} characters.`}>
           <input value={t} onChange={(e) => setT(e.target.value)} className={`${inputClass} font-serif text-lg`} />
+          <p className={`mt-1.5 text-right text-xs ${tooLong ? 'font-medium text-mark-remove' : 'text-faint'}`}>
+            {tooLong ? 'Too long: shorten the title. ' : ''}
+            {t.trim().length} / {TITLE_LIMIT}
+          </p>
         </Field>
         <Field label="Description" hint="Shown in previews and search results.">
           <textarea rows={2} value={d} onChange={(e) => setD(e.target.value)} className={inputClass} />
@@ -83,7 +90,7 @@ export function OutputStep({ title, description, platforms, onAnswer }: Props) {
         </Field>
       </div>
 
-      <Button onClick={finish} disabled={busy || !t.trim()}>
+        <Button onClick={finish} disabled={busy || !t.trim() || tooLong}>
         {busy ? 'Finishing…' : chosen.length ? (draft ? 'Finish and save drafts' : 'Finish and publish') : 'Finish'}
       </Button>
     </Section>

@@ -40,7 +40,7 @@ def generate_blog(state: BlogState, config: RunnableConfig | None = None) -> dic
     prompt = WRITER_PROMPT.format(
         topic=state["topic"],
         title_line=f"Required title: {title}" if title else "",
-        title_rule=" (use exactly the required title)" if title else " with a compelling title",
+        title_rule=" (use exactly the required title)" if title else " with a compelling title of at most 100 characters",
         sections="\n\n".join(sections),
         source_list="\n".join(f"[{i}] {s.get('title') or s['url']}" for i, s in enumerate(sources, 1))
         or "(none)",

@@ -237,6 +237,30 @@ def download(
         headers={"Content-Disposition": f'attachment; filename="{slugify(title)}.{fmt}"'},
     )
 
+@router.delete("/{run_id}", status_code=204)
+def delete_run(
+    run_id: str,
+    session: Session = Depends(get_session),
+    user: User = Depends(get_current_user),
+):
+    """Delete a blog: its record, progress history, saved draft and exported files.
+    Posts already on dev.to or WordPress stay there."""
+    run = _get_run(session, run_id, user)
+    if run.status == RunStatus.running.value:
+        raise HTTPException(409, "The agent is still working on this blog. Delete it once it has stopped.")
+
+    graph = runtime.graph
+    values = graph.get_state(run_config(run_id)).values or {}
+    for path in (values.get("exports") or {}).values():
+        Path(path).unlink(missing_ok=True)
+    checkpointer = getattr(graph, "checkpointer", None)
+    if checkpointer is not None:
+        checkpointer.delete_thread(run_id)  # the saved draft and every step of the run
+
+    session.delete(run)  # progress events go with it (ON DELETE CASCADE)
+    session.commit()
+    return Response(status_code=204)
+
 class PublishRequest(BaseModel):
     platforms: list[str] = Field(min_length=1)
     publish_as_draft: bool = True

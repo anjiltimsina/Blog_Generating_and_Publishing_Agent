@@ -30,7 +30,7 @@ class BlogRequest(BaseModel):
     """What the user submits to start a run."""
 
     topic: str = Field(min_length=3, max_length=500)
-    title: str | None = Field(default=None, max_length=200)
+    title: str | None = Field(default=None, max_length=128)  # dev.to's limit
     num_sections: int = Field(default=settings.default_num_sections, ge=1, le=10)
     image_density: ImageDensity = ImageDensity.medium
     research_depth: ResearchDepth = ResearchDepth.medium
@@ -151,7 +151,7 @@ class SubTopicsDecision(BaseModel):
 class OutputDecision(BaseModel):
     """Answer to 'choose_output'. platforms=[] means download only."""
 
-    title: str | None = None
+    title: str | None = Field(default=None, max_length=128)  # dev.to's limit
     description: str | None = None
     platforms: list[str] = []
     publish_as_draft: bool = True

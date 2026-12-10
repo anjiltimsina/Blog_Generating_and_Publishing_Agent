@@ -2,8 +2,11 @@ import httpx
 
 from app.services.integrations import Credentials
 from app.services.publishers.base import Post, Publisher, PublisherError, PublishResult
+from app.services.blog_format import shorten_title
+from app.services.integrations import Credentials
 
 API = "https://dev.to/api"
+TITLE_LIMIT = 128  # dev.to refuses longer titles
 ACCEPT = "application/vnd.forem.api-v1+json"
 
 
@@ -30,7 +33,7 @@ class DevToPublisher(Publisher):
             headers=self._headers(creds),
             json={
                 "article": {
-                    "title": post.title,
+                    "title": shorten_title(post.title, TITLE_LIMIT),  # safety net for older blogs
                     "body_markdown": post.markdown,
                     "description": post.description,
                     "published": not draft,

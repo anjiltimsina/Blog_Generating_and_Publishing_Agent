@@ -5,7 +5,7 @@ export const inputClass =
   'w-full rounded-md border border-line-strong bg-white px-3 py-2 text-sm text-ink placeholder:text-faint ' +
   'focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/15'
 
-type Variant = 'primary' | 'secondary' | 'ghost' | 'danger'
+type Variant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'destructive'
 type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; size?: 'sm' | 'md' }
 
 const LOOKS: Record<Variant, string> = {
@@ -13,6 +13,7 @@ const LOOKS: Record<Variant, string> = {
   secondary: 'border border-line-strong bg-surface text-ink hover:bg-paper',
   ghost: 'text-muted hover:bg-line/50 hover:text-ink',
   danger: 'text-mark-remove hover:bg-rose-50',
+  destructive: 'bg-mark-remove text-white hover:bg-rose-900',
 }
 
 export function Button({ variant = 'primary', size = 'md', className = '', ...props }: ButtonProps) {

@@ -342,3 +342,41 @@ def test_real_google_check_refuses_garbage(monkeypatch):
     with pytest.raises(GoogleAuthError):
         verify_google_token("not-a-jwt")
 
+# ---------- deleting a blog ----------
+
+class _Saver:
+    def __init__(self):
+        self.deleted = []
+
+    def delete_thread(self, thread_id):
+        self.deleted.append(thread_id)
+
+
+def test_owner_can_delete_a_finished_blog(api, tmp_path):
+    exported = tmp_path / "blog.md"
+    exported.write_text("# x")
+    runtime.graph = FakeGraph(values={"exports": {"md": str(exported)}})
+    runtime.graph.checkpointer = _Saver()
+    alice, bob = api.make_user(), api.make_user("bob@mail.com")
+    run_id = api.make_run(alice, "completed")
+
+    assert api.client_for(bob).delete(f"/runs/{run_id}").status_code == 404  # not bob's
+    assert api.client_for(alice).delete(f"/runs/{run_id}").status_code == 204
+    assert runtime.graph.checkpointer.deleted == [run_id]
+    assert not exported.exists()
+    assert api.client_for(alice).get(f"/runs/{run_id}").status_code == 404
+
+
+def test_a_running_blog_cannot_be_deleted(api):
+    runtime.graph = FakeGraph()
+    user = api.make_user()
+    run_id = api.make_run(user, "running")
+    assert api.client_for(user).delete(f"/runs/{run_id}").status_code == 409
+
+
+def test_titles_longer_than_128_are_refused_when_chosen(api):
+    runtime.graph = FakeGraph(pause={"type": "choose_output"})
+    user = api.make_user()
+    run_id = api.make_run(user, "waiting_for_approval")
+    r = api.client_for(user).post(f"/runs/{run_id}/resume", json={"title": "x" * 129, "platforms": []})
+    assert r.status_code == 422

@@ -90,3 +90,25 @@ def test_devto_refusal_reason_is_shown(monkeypatch):
 
     with pytest.raises(PublisherError, match="Title is too long"):
         DEV.publish(Credentials("devto", {}, "k"), Post("t", "d", "body", "<p>body</p>"), draft=True)
+
+def test_devto_gets_a_title_cut_at_a_whole_word(monkeypatch):
+    sent = {}
+
+    def post(url, **kwargs):
+        sent.update(kwargs["json"]["article"])
+        return httpx.Response(201, json={"url": "https://dev.to/x"}, request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(devto.httpx, "post", post)
+    from app.services.publishers.base import Post
+
+    long_title = "How solar energy is changing rural Nepal " * 5  # about 200 characters
+    DEV.publish(Credentials("devto", {}, "k"), Post(long_title, "d", "body", "<p>b</p>"), draft=True)
+    assert len(sent["title"]) <= 128
+    assert long_title.startswith(sent["title"]) and not sent["title"].endswith(" ")
+
+
+def test_shorten_title_keeps_short_titles():
+    from app.services.blog_format import shorten_title
+
+    assert shorten_title("Solar in Nepal", 128) == "Solar in Nepal"
+    assert shorten_title("one two three", 9) == "one two"

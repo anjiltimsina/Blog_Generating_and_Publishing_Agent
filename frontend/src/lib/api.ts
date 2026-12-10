@@ -156,6 +156,8 @@ export const resumeRun = (id: string, answer: unknown) =>
 
 export const retryRun = (id: string) => request(`/runs/${id}/retry`, { method: 'POST' })
 
+export const deleteRun = (id: string) => request<void>(`/runs/${id}`, { method: 'DELETE' })
+
 export const publishRun = (id: string, platforms: string[], publishAsDraft: boolean) =>
   request<{ published: Publication[]; warnings: string[] }>(`/runs/${id}/publish`, {
     method: 'POST',

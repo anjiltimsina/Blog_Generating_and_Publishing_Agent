@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
-import { getRun, resumeRun, retryRun, type RunDetail } from '../lib/api'
+import { Link, useNavigate, useParams } from 'react-router-dom'
+import { deleteRun, getRun, resumeRun, retryRun, type RunDetail } from '../lib/api'
 import { StatusBadge } from '../components/StatusBadge'
 import { Button, ErrorText, Eyebrow, Notice, Spinner } from '../components/ui'
 import { CheckIcon } from '../components/icons'
@@ -176,6 +176,54 @@ export function RunPage() {
           onPublished={load}
         />
       )}
+      {/* delete: at the bottom, with an inline confirmation */}
+      <DeleteBlog runId={runId} running={run.status === 'running'} />
     </div>
+  )
+}
+
+function DeleteBlog({ runId, running }: { runId: string; running: boolean }) {
+  const navigate = useNavigate()
+  const [confirming, setConfirming] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  async function remove() {
+    setBusy(true)
+    setError('')
+    try {
+      await deleteRun(runId)
+      navigate('/', { replace: true })
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not delete the blog')
+      setBusy(false)
+    }
+  }
+
+  return (
+    <section className="flex flex-wrap items-center gap-3 border-t border-line pt-6 text-sm">
+      {!confirming ? (
+        <>
+          <Button variant="danger" disabled={running} onClick={() => setConfirming(true)}>
+            Delete blog
+          </Button>
+          {running && <span className="text-faint">You can delete it once the agent has stopped.</span>}
+        </>
+      ) : (
+        <>
+          <span className="font-medium">Delete this blog? This can’t be undone.</span>
+          <span className="text-faint">Posts already on dev.to or WordPress stay there.</span>
+          <div className="flex w-full gap-2 sm:ml-auto sm:w-auto">
+            <Button variant="secondary" disabled={busy} onClick={() => setConfirming(false)}>
+              Cancel
+            </Button>
+            <Button variant="destructive" disabled={busy} onClick={remove}>
+              {busy ? 'Deleting…' : 'Delete'}
+            </Button>
+          </div>
+        </>
+      )}
+      {error && <ErrorText>{error}</ErrorText>}
+    </section>
   )
 }

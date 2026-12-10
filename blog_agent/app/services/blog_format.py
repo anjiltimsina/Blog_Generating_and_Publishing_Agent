@@ -120,6 +120,13 @@ def _search(text: str, passage: str) -> tuple[int, int] | None:
     match = re.search(pattern, text)
     return (match.start(), match.end()) if match else None
 
+def shorten_title(title: str, limit: int) -> str:
+    """The title cut at the last whole word that fits in `limit` characters."""
+    title = " ".join(title.split())
+    if len(title) <= limit:
+        return title
+    cut = title[: limit + 1].rsplit(" ", 1)[0].rstrip(" ,;:-–—")
+    return cut if cut else title[:limit]
 
 def find_passage(body: str, passage: str) -> tuple[int, int] | None:
     """Where `passage` is in the body. Tries the Markdown as written, then the rendered
