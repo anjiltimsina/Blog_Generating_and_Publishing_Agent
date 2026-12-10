@@ -86,3 +86,68 @@ export type RunSummary = {
 }
 
 export const listRuns = () => request<RunSummary[]>('/runs?limit=50')
+
+
+// ---------- one run ----------
+
+export type SubTopic = { id?: string; title: string; description: string; keywords: string[] }
+
+export type Pause =
+  | { type: 'approve_sub_topics'; sub_topics: SubTopic[] }
+  | {
+      type: 'review_blog'
+      markdown: string
+      html: string
+      evaluator_score: number
+      evaluator_issues: string[]
+      below_quality_bar: boolean
+      notice: string
+    }
+  | {
+      type: 'choose_output'
+      title: string
+      description: string
+      available_platforms: string[]
+      download_formats: string[]
+    }
+
+export type Publication = { platform: string; url: string | null; draft: boolean }
+
+export type RunDetail = RunSummary & {
+  error: string | null
+  pause: Pause | null
+  warnings: string[]
+  downloads: string[]
+  publications: Publication[]
+}
+
+export const getRun = (id: string) => request<RunDetail>(`/runs/${id}`)
+
+/** Multipart form, because the run can include PDF uploads. */
+export const startRun = (form: FormData) =>
+  request<{ run_id: string; status: RunStatus }>('/runs', { method: 'POST', body: form })
+
+export const resumeRun = (id: string, answer: unknown) =>
+  request(`/runs/${id}/resume`, { method: 'POST', body: json(answer) })
+
+export const retryRun = (id: string) => request(`/runs/${id}/retry`, { method: 'POST' })
+
+export const publishRun = (id: string, platforms: string[], publishAsDraft: boolean) =>
+  request<{ published: Publication[]; warnings: string[] }>(`/runs/${id}/publish`, {
+    method: 'POST',
+    body: json({ platforms, publish_as_draft: publishAsDraft }),
+  })
+
+/** Downloads need the login token, so fetch the file and hand it to the browser. */
+export async function downloadFile(id: string, fmt: 'md' | 'html'): Promise<void> {
+  const response = await fetch(`${BASE}/runs/${id}/files/${fmt}`, {
+    headers: { Authorization: `Bearer ${tokenStore.get() ?? ''}` },
+  })
+  if (!response.ok) throw new ApiError(response.status, 'Download failed')
+  const name =
+    /filename="([^"]+)"/.exec(response.headers.get('Content-Disposition') ?? '')?.[1] ?? `blog.${fmt}`
+  const url = URL.createObjectURL(await response.blob())
+  const link = Object.assign(document.createElement('a'), { href: url, download: name })
+  link.click()
+  URL.revokeObjectURL(url)
+}
