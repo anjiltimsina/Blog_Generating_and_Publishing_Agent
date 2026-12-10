@@ -151,3 +151,27 @@ export async function downloadFile(id: string, fmt: 'md' | 'html'): Promise<void
   link.click()
   URL.revokeObjectURL(url)
 }
+
+// ---------- connected publishing accounts ----------
+
+export type Integration = {
+  platform: 'devto' | 'wordpress'
+  account?: string
+  url?: string
+  username?: string
+  connected_at: string
+}
+
+export const listIntegrations = () => request<Integration[]>('/me/integrations')
+
+export const connectDevto = (apiKey: string) =>
+  request<{ account: string }>('/me/integrations/devto', { method: 'PUT', body: json({ api_key: apiKey }) })
+
+export const connectWordpress = (url: string, username: string, appPassword: string) =>
+  request<{ account: string }>('/me/integrations/wordpress', {
+    method: 'PUT',
+    body: json({ url, username, app_password: appPassword }),
+  })
+
+export const disconnect = (platform: string) =>
+  request<void>(`/me/integrations/${platform}`, { method: 'DELETE' })

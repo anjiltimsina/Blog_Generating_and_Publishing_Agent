@@ -25,6 +25,9 @@ export function Layout() {
             <NavLink to="/new" className={navClass}>
               New blog
             </NavLink>
+                        <NavLink to="/accounts" className={navClass}>
+              Accounts
+            </NavLink>
           </nav>
           <div className="ml-auto flex items-center gap-3 text-sm text-slate-600">
             <span>{user.email}</span>

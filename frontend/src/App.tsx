@@ -5,6 +5,7 @@ import { LoginPage } from './pages/LoginPage'
 import { NewRunPage } from './pages/NewRunPage'
 import { RunPage } from './pages/RunPage'
 import { RunsPage } from './pages/RunsPage'
+import { AccountsPage } from './pages/AccountsPage'
 
 export default function App() {
   return (
@@ -16,6 +17,7 @@ export default function App() {
             <Route path="/" element={<RunsPage />} />
             <Route path="/new" element={<NewRunPage />} />
             <Route path="/runs/:runId" element={<RunPage />} />
+            <Route path="/accounts" element={<AccountsPage />} />
           </Route>
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
