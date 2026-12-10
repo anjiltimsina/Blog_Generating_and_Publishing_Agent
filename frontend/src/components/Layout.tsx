@@ -1,5 +1,6 @@
 import { Link, NavLink, Navigate, Outlet } from 'react-router-dom'
 import { useAuth } from '../lib/auth'
+import { SAMPLES } from '../lib/samples'
 
 const NAV = [
   { to: '/', label: 'My blogs', end: true },
@@ -18,6 +19,8 @@ export function Layout() {
 
   if (loading) return <p className="p-10 text-muted">Loading…</p>
   if (!user) return <Navigate to="/login" replace />
+    // first sign-in: show the sample blogs once (skipped when there are no sample files)
+  if (!user.seen_samples && SAMPLES.length > 0) return <Navigate to="/welcome" replace />
 
   return (
     <div className="min-h-screen">

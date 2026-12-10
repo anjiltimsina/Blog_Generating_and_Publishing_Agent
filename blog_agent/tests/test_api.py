@@ -271,3 +271,74 @@ def test_can_only_publish_to_your_own_connected_platforms(api, devto_verify):
     assert r.status_code == 202
     assert api.started[-1][1].resume == {"platforms": ["devto"], "publish_as_draft": False}
 
+# ---------- Google sign-in and the welcome samples ----------
+
+@pytest.fixture
+def google(monkeypatch):
+    """Google accepts the credential 'good:<email>' and rejects anything else."""
+    from app.api import auth as auth_module
+    from app.services.google_auth import GoogleAuthError
+
+    def verify(credential):
+        if not credential.startswith("good:"):
+            raise GoogleAuthError("Google sign-in could not be verified. Please try again.")
+        return credential.removeprefix("good:").lower()
+
+    monkeypatch.setattr(auth_module, "verify_google_token", verify)
+    return lambda email: {"credential": "good:" + email + "-padding-to-20-chars"}
+
+
+def test_google_creates_the_account_once_then_signs_in(api, google):
+    c = TestClient(api.app)
+    first = c.post("/auth/google", json=google("New@Gmail.com"))
+    assert first.status_code == 200
+    token = first.json()["access_token"]
+    me = c.get("/auth/me", headers={"Authorization": f"Bearer {token}"}).json()
+    assert me["email"].startswith("new@gmail.com") and me["seen_samples"] is False
+
+    again = c.post("/auth/google", json=google("new@gmail.com"))
+    assert again.status_code == 200
+    again_me = c.get("/auth/me", headers={"Authorization": f"Bearer {again.json()['access_token']}"}).json()
+    assert again_me["id"] == me["id"]  # same account, not a second one
+
+
+def test_google_rejects_bad_credentials_and_closed_signup(api, google, monkeypatch):
+    c = TestClient(api.app)
+    assert c.post("/auth/google", json={"credential": "x" * 30}).status_code == 401
+    monkeypatch.setattr(settings, "allow_google_signup", False)
+    assert c.post("/auth/google", json=google("stranger@gmail.com")).status_code == 403
+
+
+def test_google_password_cannot_be_used_to_log_in(api, google):
+    c = TestClient(api.app)
+    c.post("/auth/google", json=google("g@gmail.com"))
+    r = c.post("/auth/login", data={"username": "g@gmail.com-padding-to-20-chars", "password": "a-guess-at-it"})
+    assert r.status_code == 401
+
+
+def test_samples_are_marked_seen_once(api):
+    user = api.make_user()
+    c = api.client_for(user)
+    assert c.get("/auth/me").json()["seen_samples"] is False
+    assert c.post("/auth/me/seen-samples").status_code == 204
+    assert c.post("/auth/me/seen-samples").status_code == 204
+    assert c.get("/auth/me").json()["seen_samples"] is True
+
+
+def test_auth_config_shows_the_google_client_id(api, monkeypatch):
+    c = TestClient(api.app)
+    monkeypatch.setattr(settings, "google_client_id", "")
+    assert c.get("/auth/config").json() == {"google_client_id": None}
+    monkeypatch.setattr(settings, "google_client_id", "123.apps.googleusercontent.com")
+    assert c.get("/auth/config").json() == {"google_client_id": "123.apps.googleusercontent.com"}
+
+def test_real_google_check_refuses_garbage(monkeypatch):
+    from app.services.google_auth import GoogleAuthError, verify_google_token
+
+    monkeypatch.setattr(settings, "google_client_id", "")
+    with pytest.raises(GoogleAuthError, match="not set up"):
+        verify_google_token("anything")
+    monkeypatch.setattr(settings, "google_client_id", "123.apps.googleusercontent.com")
+    with pytest.raises(GoogleAuthError):
+        verify_google_token("not-a-jwt")
+

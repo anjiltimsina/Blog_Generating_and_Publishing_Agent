@@ -59,6 +59,9 @@ class Settings(BaseSettings):
     jwt_secret: str = Field(default="", repr=False)
     access_token_minutes: int = 60
     allow_registration: bool = True
+    # "Continue with Google": the OAuth client ID from Google Cloud (empty = button hidden)
+    google_client_id: str = ""
+    allow_google_signup: bool = True  # a Google account with no user here gets one
     # Encrypts users' publishing credentials. Changing it disconnects every account.
     encryption_key: str = Field(default="", repr=False)
     max_runs_per_day: int = 5  # per user: every run costs LLM and search credits

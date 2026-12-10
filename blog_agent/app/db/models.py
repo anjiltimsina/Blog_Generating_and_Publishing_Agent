@@ -37,7 +37,9 @@ class User(Base):
     password_hash: Mapped[str] = mapped_column(String(255))
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
-
+    # set once the user has left the welcome samples page; shown only on the first sign-in
+    seen_samples_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    
 class UserIntegration(Base):
     """A user's connection to one publishing platform. The secret is Fernet-encrypted."""
 
@@ -72,3 +74,5 @@ class RunEvent(Base):
     kind: Mapped[str] = mapped_column(String(32))
     data: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    # set once the user has left the welcome samples page; shown only on the first sign-in
+    seen_samples_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

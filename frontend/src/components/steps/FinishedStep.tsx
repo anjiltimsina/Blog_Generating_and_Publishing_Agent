@@ -54,12 +54,12 @@ export function FinishedStep({ runId, downloads, publications, onPublished }: Pr
               <span className="text-muted">{p.draft ? 'Saved as draft' : 'Published'}</span>
               {p.url && (
                 <a
-                  href={p.url}
+                  href={p.platform === 'devto' && p.draft ? 'https://dev.to/dashboard' : p.url}
                   target="_blank"
                   rel="noreferrer"
                   className="ml-auto inline-flex items-center gap-1 font-medium text-accent hover:underline"
                 >
-                  Open <ArrowIcon />
+                  {p.platform === 'devto' && p.draft ? 'Open dev.to dashboard' : 'Open'} <ArrowIcon />
                 </a>
               )}
             </li>

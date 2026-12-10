@@ -71,8 +71,22 @@ export async function login(email: string, password: string): Promise<void> {
   tokenStore.set(data.access_token)
 }
 
-export type Me = { id: string; email: string }
+export type Me = { id: string; email: string; seen_samples: boolean }
 export const getMe = () => request<Me>('/auth/me')
+
+/** Which sign-in options the server offers (the Google client ID, if set up). */
+export const getAuthConfig = () => request<{ google_client_id: string | null }>('/auth/config')
+
+/** Exchange the ID token from Google's button for our own login token. */
+export async function loginWithGoogle(credential: string): Promise<void> {
+  const data = await request<{ access_token: string }>('/auth/google', {
+    method: 'POST',
+    body: json({ credential }),
+  })
+  tokenStore.set(data.access_token)
+}
+
+export const markSamplesSeen = () => request<void>('/auth/me/seen-samples', { method: 'POST' })
 
 // ---------- runs ----------
 
@@ -86,7 +100,6 @@ export type RunSummary = {
 }
 
 export const listRuns = () => request<RunSummary[]>('/runs?limit=50')
-
 
 // ---------- one run ----------
 

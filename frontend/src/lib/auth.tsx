@@ -1,10 +1,20 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
-import { getMe, login as apiLogin, setUnauthorizedHandler, tokenStore, type Me } from './api'
+import {
+  getMe,
+  login as apiLogin,
+  loginWithGoogle,
+  markSamplesSeen,
+  setUnauthorizedHandler,
+  tokenStore,
+  type Me,
+} from './api'
 
 type Auth = {
   user: Me | null
   loading: boolean
   login: (email: string, password: string) => Promise<void>
+  googleLogin: (credential: string) => Promise<void>
+  finishWelcome: () => Promise<void>
   logout: () => void
 }
 
@@ -36,8 +46,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(await getMe())
   }, [])
 
+  const googleLogin = useCallback(async (credential: string) => {
+    await loginWithGoogle(credential)
+    setUser(await getMe())
+  }, [])
+
+  /** The welcome samples are shown once per account; remember that they were seen. */
+  const finishWelcome = useCallback(async () => {
+    setUser((u) => (u ? { ...u, seen_samples: true } : u))
+    await markSamplesSeen().catch(() => undefined) // not worth blocking the user over
+  }, [])
+
   return (
-    <AuthContext.Provider value={{ user, loading, login, logout }}>{children}</AuthContext.Provider>
+    <AuthContext.Provider value={{ user, loading, login, googleLogin, finishWelcome, logout }}>
+      {children}
+    </AuthContext.Provider>
   )
 }
 
