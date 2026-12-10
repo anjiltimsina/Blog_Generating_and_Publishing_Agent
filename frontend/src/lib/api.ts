@@ -113,12 +113,23 @@ export type Pause =
 
 export type Publication = { platform: string; url: string | null; draft: boolean }
 
+export type SectionProgress = {
+  id: string
+  title: string
+  status: 'waiting' | 'searching' | 'reading' | 'checking' | 'done' | 'failed'
+  query: string | null
+  sources: number | null
+  score: number | null
+  attempt: number
+}
+
 export type RunDetail = RunSummary & {
   error: string | null
   pause: Pause | null
   warnings: string[]
   downloads: string[]
   publications: Publication[]
+  progress?: { sections: SectionProgress[]; writing: boolean }
 }
 
 export const getRun = (id: string) => request<RunDetail>(`/runs/${id}`)

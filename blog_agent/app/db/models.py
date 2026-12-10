@@ -1,7 +1,8 @@
 import uuid
 from datetime import datetime, timezone
+from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
 
-from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, String, Text , UniqueConstraint
+
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.session import Base
@@ -56,3 +57,18 @@ class UserIntegration(Base):
     secret_encrypted: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)
+
+class RunEvent(Base):
+    """One step of a run's progress (a search, a score...), shown live in the frontend.
+    Append-only, so parallel research workers never overwrite each other."""
+
+    __tablename__ = "run_events"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    run_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("runs.id", name="fk_run_events_run_id_runs", ondelete="CASCADE"), index=True
+    )
+    sub_topic_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    kind: Mapped[str] = mapped_column(String(32))
+    data: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)

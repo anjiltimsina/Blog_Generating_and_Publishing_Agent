@@ -94,17 +94,59 @@ def to_global_numbers(text: str, cited_numbers: list[int]) -> str:
     return _ASCII_CITATION.sub(swap, text)
 
 
-def find_passage(body: str, passage: str) -> tuple[int, int] | None:
-    """Exact match first, then a whitespace-tolerant match. None if not found."""
-    passage = passage.strip()
-    if not passage:
-        return None
-    start = body.find(passage)
+_MD_LINK = re.compile(r"\[([^\]]*)\]\([^)]*\)")
+_MD_HEADING = re.compile(r"^#{1,6}[ \t]+", re.MULTILINE)
+_MD_MARKS = "*_`"
+
+
+def _visible_text(body: str) -> tuple[str, list[int]]:
+    """The text a reader sees once the Markdown is rendered (no **, _, `, # or link URLs),
+    plus, for each visible character, its index in the original body."""
+    hidden: set[int] = set()
+    for m in _MD_HEADING.finditer(body):
+        hidden.update(range(m.start(), m.end()))
+    for m in _MD_LINK.finditer(body):
+        hidden.add(m.start())                          # [
+        hidden.update(range(m.end(1), m.end()))        # ](url)
+    keep = [i for i, ch in enumerate(body) if i not in hidden and ch not in _MD_MARKS]
+    return "".join(body[i] for i in keep), keep
+
+
+def _search(text: str, passage: str) -> tuple[int, int] | None:
+    start = text.find(passage)
     if start != -1:
         return start, start + len(passage)
     pattern = r"\s+".join(re.escape(token) for token in passage.split())
-    match = re.search(pattern, body)
+    match = re.search(pattern, text)
     return (match.start(), match.end()) if match else None
+
+
+def find_passage(body: str, passage: str) -> tuple[int, int] | None:
+    """Where `passage` is in the body. Tries the Markdown as written, then the rendered
+    text (selections made in the preview have no ** or link syntax). None if not found."""
+    passage = passage.strip()
+    if not passage:
+        return None
+    span = _search(body, passage)
+    if span:
+        return span
+    visible, index = _visible_text(body)
+    span = _search(visible, " ".join(passage.split()))
+    if not span:
+        return None
+    start, end = index[span[0]], index[span[1] - 1] + 1
+    # take formatting marks that sit right around the passage with it, so **bold** stays whole
+    while start > 0 and body[start - 1] in _MD_MARKS:
+        start -= 1
+    while end < len(body) and body[end] in _MD_MARKS:
+        end += 1
+    # a selection that starts or ends inside a link's text takes the whole link, URL included
+    for m in _MD_LINK.finditer(body):
+        if m.start(1) <= start <= m.end(1):
+            start = min(start, m.start())
+        if m.start(1) <= end <= m.end(1):
+            end = max(end, m.end())
+    return start, end
 
 _H1 = re.compile(r"^#\s+(.+?)\s*$", re.MULTILINE)
 _LOCAL_IMAGE = re.compile(r"!\[[^\]]*\]\(images/[^)]+\)")

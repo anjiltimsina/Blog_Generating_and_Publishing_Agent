@@ -1,7 +1,6 @@
 import logging
-import logging
 import time
-
+from langchain_core.runnables import RunnableConfig
 from langgraph.types import Send
 
 from app.core.config import settings
@@ -16,6 +15,7 @@ from app.prompts.research import (
     RETRY_HINT,
 )
 from app.schemas.blog import ResearchResult, SearchQuery, Source, Verdict
+from app.services.progress import report, run_id_of
 from app.services.search import search_web
 
 log = logging.getLogger(__name__)
@@ -69,9 +69,16 @@ def _call(step: str, sub_topic: dict, fn, *args):
             )
             time.sleep(settings.research_retry_wait_seconds * i)
 
+def _quiet(kind: str, **data) -> None:
+    """Default progress callback: report nothing."""
+
 
 def research_sub_topic(
-    topic: str, sub_topic: dict, depth: str = "medium", user_keywords: list[str] | None = None
+    topic: str,
+    sub_topic: dict,
+    depth: str = "medium",
+    user_keywords: list[str] | None = None,
+    on_event=_quiet,
 ) -> dict:
     """Research one sub-topic. Retries with a new query until the quality bar is met;
     after max attempts, returns the best attempt (never raises for low quality).
@@ -88,9 +95,11 @@ def research_sub_topic(
         try:
             query = _call(step, sub_topic, _write_query, topic, sub_topic, keywords, hint)
             queries.append(query)
+            on_event("query", query=query, attempt=attempt) 
 
             step = "search"
             results = _call(step, sub_topic, search_web, query, depth)
+            on_event("sources", count=len(results))
             if results:
                 step = "refine"
                 notes = _call(step, sub_topic, _refine, sub_topic, results)
@@ -105,6 +114,8 @@ def research_sub_topic(
                 attempt, step, sub_topic["id"],
             )
             continue  # keep the best result so far and try a fresh attempt
+
+        on_event("scored", score=verdict.score)                      # ← add
 
         candidate = ResearchResult(
             sub_topic_id=sub_topic["id"],
@@ -142,14 +153,21 @@ def fan_out_research(state: BlogState) -> list[Send]:
     ]
 
 
-def research_worker(payload: dict) -> dict:
+def research_worker(payload: dict, config: RunnableConfig | None = None) -> dict:
     """Graph node: runs one sub-topic. Never crashes the whole run."""
     sub_topic = payload["sub_topic"]
+    run_id = run_id_of(config)
+
+    def on_event(kind: str, **data) -> None:
+        report(run_id, kind, sub_topic["id"], **data)
+
     try:
         result = research_sub_topic(
-            payload["topic"], sub_topic, payload["depth"], payload["keywords"]
+            payload["topic"], sub_topic, payload["depth"], payload["keywords"], on_event
         )
+        on_event("done", score=result["quality_score"])
     except Exception:
+        on_event("failed")
         log.exception("Research failed for sub-topic %s", sub_topic["id"])
         failed = ResearchResult(sub_topic_id=sub_topic["id"]).model_dump()
         return {

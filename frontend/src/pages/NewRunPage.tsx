@@ -1,12 +1,18 @@
 import { useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { startRun } from '../lib/api'
-import { Button, Card, ErrorText, inputClass } from '../components/ui'
+import { KeywordInput } from '../components/KeywordInput'
+import { Button, ErrorText, Eyebrow, Field, inputClass } from '../components/ui'
 
-/** "a, b , c" -> ["a", "b", "c"]; also accepts one per line. */
-const splitList = (text: string) =>
+const DEPTHS = [
+  { value: 'low', label: 'Quick', hint: 'Fewer sources, a few minutes' },
+  { value: 'medium', label: 'Balanced', hint: 'Recommended' },
+  { value: 'high', label: 'Thorough', hint: 'Most sources, slowest' },
+]
+
+const lines = (text: string) =>
   text
-    .split(/[\n,]/)
+    .split('\n')
     .map((s) => s.trim())
     .filter(Boolean)
 
@@ -16,7 +22,7 @@ export function NewRunPage() {
   const [title, setTitle] = useState('')
   const [sections, setSections] = useState(5)
   const [depth, setDepth] = useState('medium')
-  const [keywords, setKeywords] = useState('')
+  const [keywords, setKeywords] = useState<string[]>([])
   const [urls, setUrls] = useState('')
   const [pdfs, setPdfs] = useState<File[]>([])
   const [error, setError] = useState('')
@@ -31,8 +37,8 @@ export function NewRunPage() {
     if (title.trim()) form.append('title', title.trim())
     form.append('num_sections', String(sections))
     form.append('research_depth', depth)
-    splitList(keywords).forEach((k) => form.append('search_keywords', k))
-    splitList(urls).forEach((u) => form.append('reference_urls', u))
+    keywords.forEach((k) => form.append('search_keywords', k))
+    lines(urls).forEach((u) => form.append('reference_urls', u))
     pdfs.forEach((f) => form.append('pdfs', f))
     try {
       const { run_id } = await startRun(form)
@@ -44,77 +50,85 @@ export function NewRunPage() {
   }
 
   return (
-    <form onSubmit={submit} className="space-y-6">
-      <h1 className="text-2xl font-semibold">New blog</h1>
-      <Card>
-        <label className="block text-sm">
-          Topic *
-          <input
-            required
-            minLength={3}
-            maxLength={500}
-            value={topic}
-            onChange={(e) => setTopic(e.target.value)}
-            placeholder="How solar energy is changing rural Nepal"
-            className={inputClass}
-          />
-        </label>
-        <label className="block text-sm">
-          Title (optional, otherwise one is written for you)
+    <form onSubmit={submit} className="mx-auto max-w-3xl">
+      <Eyebrow>New blog</Eyebrow>
+      <textarea
+        required
+        minLength={3}
+        maxLength={500}
+        rows={1}
+        value={topic}
+        onChange={(e) => setTopic(e.target.value)}
+        placeholder="What should the blog be about?"
+        aria-label="Topic"
+        className="field-sizing-content mt-2 w-full resize-none border-0 bg-transparent p-0 font-serif text-4xl font-semibold leading-tight tracking-tight placeholder:text-faint/70 focus:outline-none focus:ring-0"
+        autoFocus
+      />
+      <p className="mt-3 text-muted">The agent proposes a plan first and waits for you before researching and writing.</p>
+
+      <div className="mt-8 border-t border-line">
+        <Field label="Title" hint="Optional. Leave empty and the agent writes one.">
           <input maxLength={200} value={title} onChange={(e) => setTitle(e.target.value)} className={inputClass} />
-        </label>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <label className="block text-sm">
-            Sections: {sections}
+        </Field>
+        <Field label="Sections" hint="How many parts the blog has.">
+          <div className="flex items-center gap-4">
             <input
               type="range"
               min={1}
               max={10}
               value={sections}
               onChange={(e) => setSections(Number(e.target.value))}
-              className="mt-3 w-full"
+              className="w-full accent-accent"
+              aria-label="Number of sections"
             />
-          </label>
-          <label className="block text-sm">
-            Research depth
-            <select value={depth} onChange={(e) => setDepth(e.target.value)} className={inputClass}>
-              <option value="low">Low (fast, fewer sources)</option>
-              <option value="medium">Medium</option>
-              <option value="high">High (slow, most sources)</option>
-            </select>
-          </label>
-        </div>
-      </Card>
-
-      <Card title="Optional sources">
-        <label className="block text-sm">
-          Search keywords (comma or one per line, max 10)
-          <textarea rows={2} value={keywords} onChange={(e) => setKeywords(e.target.value)} className={inputClass} />
-        </label>
-        <label className="block text-sm">
-          Reference URLs (one per line, max 10)
+            <span className="w-6 text-right font-serif text-xl">{sections}</span>
+          </div>
+        </Field>
+        <Field label="Research depth">
+          <div className="grid gap-2 sm:grid-cols-3">
+            {DEPTHS.map((d) => (
+              <button
+                type="button"
+                key={d.value}
+                onClick={() => setDepth(d.value)}
+                aria-pressed={depth === d.value}
+                className={`rounded-lg border px-4 py-3 text-left transition-colors ${
+                  depth === d.value ? 'border-accent bg-accent-soft' : 'border-line-strong bg-surface hover:bg-paper'
+                }`}
+              >
+                <span className="block text-sm font-medium">{d.label}</span>
+                <span className="block text-xs text-muted">{d.hint}</span>
+              </button>
+            ))}
+          </div>
+        </Field>
+        <Field label="Search keywords" hint="Optional. Words the research should focus on, for the whole blog.">
+          <KeywordInput value={keywords} onChange={setKeywords} placeholder="e.g. Jumla, micro-grid" />
+        </Field>
+        <Field label="Reference links" hint="Optional. Pages the agent should read, one per line.">
           <textarea
             rows={3}
             value={urls}
             onChange={(e) => setUrls(e.target.value)}
-            placeholder="https://..."
+            placeholder="https://"
             className={inputClass}
           />
-        </label>
-        <label className="block text-sm">
-          PDF files
+        </Field>
+        <Field label="PDF files" hint="Optional. Reports or notes to draw on.">
           <input
             type="file"
             accept="application/pdf"
             multiple
             onChange={(e) => setPdfs(Array.from(e.target.files ?? []))}
-            className="mt-1 block text-sm"
+            className="text-sm text-muted file:mr-3 file:h-9 file:rounded-md file:border file:border-line-strong file:bg-surface file:px-3 file:text-sm file:text-ink hover:file:bg-paper"
           />
-        </label>
-      </Card>
+        </Field>
+      </div>
 
-      <ErrorText>{error}</ErrorText>
-      <Button disabled={busy}>{busy ? 'Starting…' : 'Start writing'}</Button>
+      <div className="mt-8 flex items-center gap-4">
+        <Button disabled={busy || topic.trim().length < 3}>{busy ? 'Starting…' : 'Create plan'}</Button>
+        <ErrorText>{error}</ErrorText>
+      </div>
     </form>
   )
 }

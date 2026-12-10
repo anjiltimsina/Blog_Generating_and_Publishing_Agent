@@ -116,25 +116,38 @@ def route_after_human(state: BlogState) -> str:
     return {
         "approve": "generate_images",
         "edit_selection": "apply_selection_edit",
+        "comments": "apply_selection_edit",
         "edit_prompt": "apply_prompt_edit",
     }.get(action, "human_review")  # unknown action: ask again
 
 
 def apply_selection_edit(state: BlogState) -> dict:
-    """Rewrite only the selected passage; the rest of the blog stays byte-for-byte the same."""
+    """Rewrite only the commented passages, one after another; the rest of the blog stays
+    byte-for-byte the same. Handles one selection (edit_selection) or several (comments)."""
     feedback = state["human_feedback"]
-    passage = to_global_numbers(feedback.get("selected_text") or "", state.get("cited_numbers", []))
-    span = find_passage(state["draft_body"], passage)
-    if span is None:
-        return {
-            "review_notice": "Could not find the selected text. Copy it exactly from the Markdown and try again."
-        }
-    start, end = span
-    original = state["draft_body"][start:end]
-    replacement = _rewrite_selection(state, original, feedback.get("comment", ""))
-    body = state["draft_body"][:start] + replacement + state["draft_body"][end:]
-    return build_draft(body, state.get("sources", []))
+    items = feedback.get("comments") or [
+        {"selected_text": feedback.get("selected_text") or "", "comment": feedback.get("comment", "")}
+    ]
+    body = state["draft_body"]
+    missing: list[str] = []
+    for item in items:
+        # every selection was made on the same displayed draft, so one number mapping fits all
+        passage = to_global_numbers(item["selected_text"], state.get("cited_numbers", []))
+        span = find_passage(body, passage)
+        if span is None:
+            missing.append(item["selected_text"])
+            continue
+        start, end = span
+        replacement = _rewrite_selection({**state, "draft_body": body}, body[start:end], item["comment"])
+        body = body[:start] + replacement + body[end:]
 
+    if len(missing) == len(items):
+        return {"review_notice": "Could not find the selected text in the draft. Select it again and retry."}
+    update = build_draft(body, state.get("sources", []))
+    if missing:
+        quoted = "; ".join(f'"{m[:60]}"' for m in missing)
+        update["review_notice"] = f"Applied {len(items) - len(missing)} comment(s); could not find: {quoted}"
+    return update
 
 def apply_prompt_edit(state: BlogState) -> dict:
     """A free-form instruction applies to the whole blog."""

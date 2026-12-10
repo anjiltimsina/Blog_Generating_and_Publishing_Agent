@@ -11,6 +11,7 @@ from langgraph.types import Command
 from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
+from app.services.progress import research_progress
 
 from app.api.deps import get_current_user
 from app.api.runtime import runtime
@@ -173,6 +174,7 @@ def get_run(
         "warnings": values.get("warnings", []),
         "downloads": ["md", "html"] if values.get("draft_markdown") else [],
         "publications": run.publications or [],
+        "progress": research_progress(session, run_id, values.get("sub_topics") or []),
     }
 
 

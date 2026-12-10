@@ -1,7 +1,6 @@
 from enum import Enum
 
-from pydantic import BaseModel, Field, field_validator
-
+from pydantic import BaseModel, Field, field_validator, model_validator
 from app.core.config import settings
 
 
@@ -105,7 +104,13 @@ class ReviewAction(str, Enum):
     approve = "approve"
     edit_selection = "edit_selection"
     edit_prompt = "edit_prompt"
+    comments = "comments"
 
+class InlineComment(BaseModel):
+    """One highlighted passage and what to change about it."""
+
+    selected_text: str = Field(min_length=1, max_length=5000)
+    comment: str = Field(min_length=1, max_length=2000)
 
 class ReviewDecision(BaseModel):
     """Answer to the 'review_blog' question."""
@@ -113,6 +118,14 @@ class ReviewDecision(BaseModel):
     action: ReviewAction
     selected_text: str | None = None  # copied from the Markdown view
     comment: str = ""
+    comments: list[InlineComment] = Field(default=[], max_length=10)
+
+    @model_validator(mode="after")
+    def _comments_needed(self):
+        if self.action == ReviewAction.comments and not self.comments:
+            raise ValueError("Add at least one comment.")
+        return self
+    
 
 
 class HumanFeedback(BaseModel):

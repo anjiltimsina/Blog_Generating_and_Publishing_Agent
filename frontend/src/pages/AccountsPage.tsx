@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { connectDevto, connectWordpress, disconnect, listIntegrations, type Integration } from '../lib/api'
-import { Button, Card, ErrorText, inputClass } from '../components/ui'
+import { Button, ErrorText, PageTitle, inputClass } from '../components/ui'
 
 export function AccountsPage() {
   const [items, setItems] = useState<Integration[] | null>(null)
@@ -29,25 +29,34 @@ export function AccountsPage() {
     }
   }
 
-  if (!items) return error ? <ErrorText>{error}</ErrorText> : <p className="text-slate-500">Loading…</p>
+  if (!items) return error ? <ErrorText>{error}</ErrorText> : <p className="text-muted">Loading…</p>
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold">Publishing accounts</h1>
-        <p className="mt-1 text-sm text-slate-600">
-          Connect your own accounts so finished blogs can be posted for you. Keys are tested before they are saved,
-          stored encrypted, and never shown again.
-        </p>
-      </div>
+    <div className="mx-auto max-w-3xl">
+      <PageTitle
+        eyebrow="Settings"
+        title="Publishing accounts"
+        subtitle="Connect your own accounts so finished blogs can be posted for you. Keys are checked before they are saved, stored encrypted, and never shown again."
+      />
       <ErrorText>{error}</ErrorText>
-
-      <Platform name="dev.to" connected={find('devto')} onDisconnect={() => remove('devto')}>
-        <DevtoForm onDone={load} />
-      </Platform>
-      <Platform name="WordPress" connected={find('wordpress')} onDisconnect={() => remove('wordpress')}>
-        <WordpressForm onDone={load} />
-      </Platform>
+      <div className="divide-y divide-line border-y border-line">
+        <Platform
+          name="dev.to"
+          about="Posts go to your dev.to dashboard."
+          connected={find('devto')}
+          onDisconnect={() => remove('devto')}
+        >
+          <DevtoForm onDone={load} />
+        </Platform>
+        <Platform
+          name="WordPress"
+          about="Any self-hosted or hosted WordPress site with the REST API."
+          connected={find('wordpress')}
+          onDisconnect={() => remove('wordpress')}
+        >
+          <WordpressForm onDone={load} />
+        </Platform>
+      </div>
     </div>
   )
 }
@@ -55,28 +64,39 @@ export function AccountsPage() {
 /** Shows the connected account, or the form to connect one. */
 function Platform(props: {
   name: string
+  about: string
   connected?: Integration
   onDisconnect: () => void
   children: ReactNode
 }) {
-  const { name, connected, onDisconnect, children } = props
+  const { name, about, connected, onDisconnect, children } = props
+  const [open, setOpen] = useState(false)
   return (
-    <Card title={name}>
-      {connected ? (
-        <div className="flex items-center gap-3 text-sm">
-          <span className="rounded-full bg-green-100 px-2 py-0.5 font-medium text-green-800">Connected</span>
-          <span className="flex-1 text-slate-700">
-            {connected.account}
-            {connected.url && <span className="text-slate-500"> · {connected.url}</span>}
-          </span>
-          <Button variant="secondary" onClick={onDisconnect}>
+    <section className="py-6">
+      <div className="flex flex-wrap items-center gap-4">
+        <div className="min-w-0 flex-1">
+          <h2 className="font-serif text-2xl font-semibold">{name}</h2>
+          {connected ? (
+            <p className="mt-1 text-sm text-muted">
+              <span className="font-medium text-accent">Connected</span> as {connected.account}
+              {connected.url && <span className="text-faint"> · {connected.url}</span>}
+            </p>
+          ) : (
+            <p className="mt-1 text-sm text-muted">{about}</p>
+          )}
+        </div>
+        {connected ? (
+          <Button variant="danger" onClick={onDisconnect}>
             Disconnect
           </Button>
-        </div>
-      ) : (
-        children
-      )}
-    </Card>
+        ) : (
+          <Button variant="secondary" onClick={() => setOpen((o) => !o)}>
+            {open ? 'Cancel' : 'Connect'}
+          </Button>
+        )}
+      </div>
+      {!connected && open && <div className="mt-5 rounded-lg border border-line bg-surface p-5">{children}</div>}
+    </section>
   )
 }
 
@@ -99,23 +119,18 @@ function useSubmit(action: () => Promise<unknown>, onDone: () => void) {
   return { submit, error, busy }
 }
 
+const labelClass = 'block space-y-1.5 text-sm font-medium'
+
 function DevtoForm({ onDone }: { onDone: () => void }) {
   const [key, setKey] = useState('')
   const { submit, error, busy } = useSubmit(() => connectDevto(key.trim()), onDone)
   return (
-    <form onSubmit={submit} className="space-y-3">
-      <label className="block text-sm">
-        API key
-        <input
-          type="password"
-          required
-          autoComplete="off"
-          value={key}
-          onChange={(e) => setKey(e.target.value)}
-          className={inputClass}
-        />
+    <form onSubmit={submit} className="space-y-4">
+      <label className={labelClass}>
+        <span>API key</span>
+        <input type="password" required autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} className={inputClass} />
       </label>
-      <p className="text-xs text-slate-500">dev.to → Settings → Extensions → DEV Community API Keys.</p>
+      <p className="text-xs text-faint">On dev.to: Settings, then Extensions, then DEV Community API Keys.</p>
       <ErrorText>{error}</ErrorText>
       <Button disabled={busy}>{busy ? 'Checking…' : 'Connect dev.to'}</Button>
     </form>
@@ -131,24 +146,17 @@ function WordpressForm({ onDone }: { onDone: () => void }) {
     onDone,
   )
   return (
-    <form onSubmit={submit} className="space-y-3">
-      <label className="block text-sm">
-        Site URL
-        <input
-          type="url"
-          required
-          placeholder="https://myblog.com"
-          value={url}
-          onChange={(e) => setUrl(e.target.value)}
-          className={inputClass}
-        />
+    <form onSubmit={submit} className="space-y-4">
+      <label className={labelClass}>
+        <span>Site address</span>
+        <input type="url" required placeholder="https://myblog.com" value={url} onChange={(e) => setUrl(e.target.value)} className={inputClass} />
       </label>
-      <label className="block text-sm">
-        Username
+      <label className={labelClass}>
+        <span>Username</span>
         <input required value={username} onChange={(e) => setUsername(e.target.value)} className={inputClass} />
       </label>
-      <label className="block text-sm">
-        Application password
+      <label className={labelClass}>
+        <span>Application password</span>
         <input
           type="password"
           required
@@ -158,9 +166,9 @@ function WordpressForm({ onDone }: { onDone: () => void }) {
           className={inputClass}
         />
       </label>
-      <p className="text-xs text-slate-500">
-        Not your login password: create one in WordPress under Users → Profile → Application Passwords. The site
-        must be public and use https.
+      <p className="text-xs text-faint">
+        Not your login password. Create one in WordPress under Users, Profile, Application Passwords. The site must be
+        public and use https.
       </p>
       <ErrorText>{error}</ErrorText>
       <Button disabled={busy}>{busy ? 'Checking…' : 'Connect WordPress'}</Button>

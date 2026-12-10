@@ -3,6 +3,10 @@ from app.graph.state import BlogState
 from app.llm.factory import ModelRole, get_llm
 from app.prompts.writer import IMAGE_RULES, WRITER_PROMPT
 from app.services.blog_format import  build_draft
+from langchain_core.runnables import RunnableConfig
+from app.services.blog_format import build_draft
+from app.services.progress import report, run_id_of
+
 
 def _label_reference_text(reference_text: str, sources: list[dict]) -> str:
     """Give the user's reference URLs their source numbers so the writer can cite them."""
@@ -13,7 +17,8 @@ def _label_reference_text(reference_text: str, sources: list[dict]) -> str:
     return reference_text
 
 
-def generate_blog(state: BlogState) -> dict:
+def generate_blog(state: BlogState, config: RunnableConfig | None = None) -> dict:
+    report(run_id_of(config), "writing")
     sources = state.get("sources", [])
     results = state.get("research_results", {})
 

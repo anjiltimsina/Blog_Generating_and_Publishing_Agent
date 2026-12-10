@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Button, Card, inputClass } from '../ui'
+import { PLATFORMS } from '../../lib/platforms'
+import { CheckIcon } from '../icons'
+import { Button, Field, Section, inputClass } from '../ui'
 
 type Props = {
   title: string
@@ -9,9 +11,7 @@ type Props = {
   onAnswer: (answer: unknown) => Promise<void>
 }
 
-const NAMES: Record<string, string> = { devto: 'dev.to', wordpress: 'WordPress' }
-
-/** Final title and description, and where to publish (nothing ticked = download only). */
+/** Final title and description, and where to publish (nothing chosen = download only). */
 export function OutputStep({ title, description, platforms, onAnswer }: Props) {
   const [t, setT] = useState(title)
   const [d, setD] = useState(description)
@@ -19,57 +19,73 @@ export function OutputStep({ title, description, platforms, onAnswer }: Props) {
   const [draft, setDraft] = useState(true)
   const [busy, setBusy] = useState(false)
 
-  const toggle = (p: string) =>
-    setChosen((all) => (all.includes(p) ? all.filter((x) => x !== p) : [...all, p]))
+  const toggle = (p: string) => setChosen((all) => (all.includes(p) ? all.filter((x) => x !== p) : [...all, p]))
 
   async function finish() {
     setBusy(true)
-    await onAnswer({
-      title: t.trim(),
-      description: d.trim(),
-      platforms: chosen,
-      publish_as_draft: draft,
-    }).finally(() => setBusy(false))
+    await onAnswer({ title: t.trim(), description: d.trim(), platforms: chosen, publish_as_draft: draft }).finally(() =>
+      setBusy(false),
+    )
   }
 
   return (
-    <Card title="Title and publishing">
-      <label className="block text-sm">
-        Title
-        <input value={t} onChange={(e) => setT(e.target.value)} className={inputClass} />
-      </label>
-      <label className="block text-sm">
-        Description
-        <textarea rows={2} value={d} onChange={(e) => setD(e.target.value)} className={inputClass} />
-      </label>
-
-      <fieldset className="space-y-2 text-sm">
-        <legend className="font-medium">Publish to</legend>
-        {platforms.length === 0 && (
-          <p className="text-slate-600">
-            No accounts connected, so the blog will be ready to download.{' '}
-            <Link to="/accounts" className="underline">
-              Connect dev.to or WordPress
-            </Link>
-          </p>
-        )}
-        {platforms.map((p) => (
-          <label key={p} className="flex items-center gap-2">
-            <input type="checkbox" checked={chosen.includes(p)} onChange={() => toggle(p)} />
-            {NAMES[p] ?? p}
-          </label>
-        ))}
-        {chosen.length > 0 && (
-          <label className="flex items-center gap-2 pt-2">
-            <input type="checkbox" checked={draft} onChange={(e) => setDraft(e.target.checked)} />
-            Save as draft (untick to publish live)
-          </label>
-        )}
-      </fieldset>
+    <Section title="Title and publishing">
+      <div className="border-t border-line">
+        <Field label="Title">
+          <input value={t} onChange={(e) => setT(e.target.value)} className={`${inputClass} font-serif text-lg`} />
+        </Field>
+        <Field label="Description" hint="Shown in previews and search results.">
+          <textarea rows={2} value={d} onChange={(e) => setD(e.target.value)} className={inputClass} />
+        </Field>
+        <Field label="Publish to" hint="Leave empty to only download.">
+          {platforms.length === 0 ? (
+            <p className="text-sm text-muted">
+              No accounts connected.{' '}
+              <Link to="/accounts" className="font-medium text-accent hover:underline">
+                Connect dev.to or WordPress
+              </Link>
+            </p>
+          ) : (
+            <div className="space-y-3">
+              <div className="flex flex-wrap gap-2">
+                {platforms.map((p) => {
+                  const on = chosen.includes(p)
+                  return (
+                    <button
+                      type="button"
+                      key={p}
+                      onClick={() => toggle(p)}
+                      aria-pressed={on}
+                      className={`inline-flex h-10 items-center gap-2 rounded-md border px-4 text-sm transition-colors ${
+                        on ? 'border-accent bg-accent-soft font-medium' : 'border-line-strong bg-surface hover:bg-paper'
+                      }`}
+                    >
+                      <span
+                        className={`flex h-4 w-4 items-center justify-center rounded border ${
+                          on ? 'border-accent bg-accent text-white' : 'border-line-strong'
+                        }`}
+                      >
+                        {on && <CheckIcon className="h-3 w-3" />}
+                      </span>
+                      {PLATFORMS[p]?.name ?? p}
+                    </button>
+                  )
+                })}
+              </div>
+              {chosen.length > 0 && (
+                <label className="flex items-center gap-2 text-sm">
+                  <input type="checkbox" checked={draft} onChange={(e) => setDraft(e.target.checked)} className="accent-accent" />
+                  Save as a draft I can check first
+                </label>
+              )}
+            </div>
+          )}
+        </Field>
+      </div>
 
       <Button onClick={finish} disabled={busy || !t.trim()}>
-        {busy ? 'Finishing…' : chosen.length ? 'Finish and publish' : 'Finish (download only)'}
+        {busy ? 'Finishing…' : chosen.length ? (draft ? 'Finish and save drafts' : 'Finish and publish') : 'Finish'}
       </Button>
-    </Card>
+    </Section>
   )
 }

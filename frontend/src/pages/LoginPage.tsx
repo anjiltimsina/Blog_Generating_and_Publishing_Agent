@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { Navigate } from 'react-router-dom'
 import { useAuth } from '../lib/auth'
+import { Button, ErrorText, inputClass } from '../components/ui'
 
 export function LoginPage() {
   const { user, login } = useAuth()
@@ -25,37 +26,44 @@ export function LoginPage() {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-slate-50 px-4">
-      <form onSubmit={submit} className="w-full max-w-sm space-y-4 rounded-xl bg-white p-6 shadow">
-        <h1 className="text-xl font-semibold">Sign in to Blog Agent</h1>
-        <label className="block text-sm">
-          Email
-          <input
-            type="email"
-            required
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2"
-          />
-        </label>
-        <label className="block text-sm">
-          Password
-          <input
-            type="password"
-            required
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2"
-          />
-        </label>
-        {error && <p className="text-sm text-red-600">{error}</p>}
-        <button
-          disabled={busy}
-          className="w-full rounded-md bg-slate-900 py-2 text-white disabled:opacity-50"
-        >
-          {busy ? 'Signing in…' : 'Sign in'}
-        </button>
-      </form>
+    <div className="grid min-h-screen lg:grid-cols-2">
+      <div className="hidden flex-col justify-between border-r border-line bg-surface p-12 lg:flex">
+        <span className="font-serif text-xl font-semibold">Blog Agent</span>
+        <div className="max-w-md space-y-4">
+          <p className="font-serif text-4xl leading-tight">Research, write and publish, with you as the editor.</p>
+          <p className="text-muted">
+            The agent plans each section, researches it, and drafts the post. You approve the plan, mark what to
+            change, and decide where it goes.
+          </p>
+        </div>
+        <span className="text-xs text-faint">Drafts are saved to your account.</span>
+      </div>
+      <div className="flex items-center justify-center px-6">
+        <form onSubmit={submit} className="w-full max-w-sm space-y-6">
+          <div className="space-y-1">
+            <h1 className="font-serif text-3xl font-semibold">Sign in</h1>
+            <p className="text-sm text-muted">Use the account you were invited with.</p>
+          </div>
+          <label className="block space-y-1.5 text-sm font-medium">
+            <span>Email</span>
+            <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} className={inputClass} />
+          </label>
+          <label className="block space-y-1.5 text-sm font-medium">
+            <span>Password</span>
+            <input
+              type="password"
+              required
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              className={inputClass}
+            />
+          </label>
+          <ErrorText>{error}</ErrorText>
+          <Button disabled={busy} className="w-full">
+            {busy ? 'Signing in…' : 'Sign in'}
+          </Button>
+        </form>
+      </div>
     </div>
   )
 }

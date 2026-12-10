@@ -2,17 +2,41 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { getRun, resumeRun, retryRun, type RunDetail } from '../lib/api'
 import { StatusBadge } from '../components/StatusBadge'
-import { Button, Card, ErrorText } from '../components/ui'
+import { Button, ErrorText, Eyebrow, Notice, Spinner } from '../components/ui'
+import { CheckIcon } from '../components/icons'
 import { FinishedStep } from '../components/steps/FinishedStep'
 import { OutputStep } from '../components/steps/OutputStep'
+import { ResearchProgress } from '../components/steps/ResearchProgress'
 import { ReviewStep } from '../components/steps/ReviewStep'
 import { SubTopicsStep } from '../components/steps/SubTopicsStep'
 
-const POLL_MS = 4000
+const POLL_MS = 3000
+
+const STEPS = ['Plan', 'Research', 'Review', 'Publish'] as const
+
+/** Which step the run is on, from its status, the question it waits on and its progress. */
+function currentStep(run: RunDetail, lastPause: string): number {
+  if (run.status === 'completed') return 4
+  const pause = run.pause?.type ?? lastPause
+  if (pause === 'choose_output') return 3
+  if (pause === 'review_blog') return 2
+  const started = run.progress?.sections.some((s) => s.status !== 'waiting')
+  if (pause === 'approve_sub_topics' && !run.pause) return 1
+  if (started && !run.downloads.length) return 1
+  if (run.downloads.length) return 2
+  return 0
+}
+
+const WORKING_TEXT: Record<number, string> = {
+  0: 'Planning the sections',
+  2: 'Applying your changes and re-checking the draft',
+  3: 'Publishing',
+}
 
 export function RunPage() {
   const { runId = '' } = useParams()
   const [run, setRun] = useState<RunDetail | null>(null)
+  const [lastPause, setLastPause] = useState('')
   const [error, setError] = useState('')
 
   const load = useCallback(
@@ -20,13 +44,14 @@ export function RunPage() {
       getRun(runId)
         .then((r) => {
           setRun(r)
+          if (r.pause) setLastPause(r.pause.type)
           setError('')
         })
         .catch((e) => setError(e.message)),
     [runId],
   )
 
-  // check again every few seconds while the server is working
+  // check again every few seconds while the agent is working
   useEffect(() => {
     load()
   }, [load])
@@ -40,6 +65,7 @@ export function RunPage() {
     try {
       await resumeRun(runId, value)
       setRun((r) => (r ? { ...r, status: 'running', pause: null } : r))
+      window.scrollTo({ top: 0, behavior: 'smooth' })
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not send your answer')
     }
@@ -54,27 +80,58 @@ export function RunPage() {
     }
   }
 
-  if (!run) return error ? <ErrorText>{error}</ErrorText> : <p className="text-slate-500">Loading…</p>
+  if (!run) return error ? <ErrorText>{error}</ErrorText> : <p className="text-muted">Loading…</p>
 
+  const step = currentStep(run, lastPause)
   const pause = run.pause
+  const researching = run.status === 'running' && step === 1 && !!run.progress?.sections.length
+
   return (
-    <div className="space-y-6">
-      <div>
-        <Link to="/" className="text-sm text-slate-500 hover:underline">
-          ← My blogs
+    <div className="space-y-10">
+      <header className="space-y-6 border-b border-line pb-8">
+        <Link to="/" className="text-sm text-muted hover:text-ink">
+          My blogs
         </Link>
-        <div className="mt-2 flex items-center gap-3">
-          <h1 className="text-2xl font-semibold">{run.topic}</h1>
-          <StatusBadge status={run.status} />
+        <div className="space-y-3">
+          <div className="flex items-center gap-4">
+            <Eyebrow>Blog</Eyebrow>
+            <StatusBadge status={run.status} />
+          </div>
+          <h1 className="max-w-4xl font-serif text-4xl font-semibold leading-tight tracking-tight">{run.topic}</h1>
         </div>
-      </div>
+        <ol className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm" aria-label="Progress">
+          {STEPS.map((label, i) => {
+            const done = i < step
+            const current = i === step
+            return (
+              <li key={label} className="flex items-center gap-3" aria-current={current ? 'step' : undefined}>
+                <span
+                  className={`flex h-6 w-6 items-center justify-center rounded-full border text-xs ${
+                    done
+                      ? 'border-accent bg-accent text-white'
+                      : current
+                        ? 'border-accent text-accent'
+                        : 'border-line-strong text-faint'
+                  }`}
+                >
+                  {done ? <CheckIcon className="h-3 w-3" /> : i + 1}
+                </span>
+                <span className={current ? 'font-medium text-ink' : done ? 'text-ink' : 'text-faint'}>{label}</span>
+                {i < STEPS.length - 1 && <span className="h-px w-10 bg-line-strong" />}
+              </li>
+            )
+          })}
+        </ol>
+      </header>
 
       <ErrorText>{error}</ErrorText>
 
       {run.warnings.length > 0 && (
-        <details className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
-          <summary className="cursor-pointer">{run.warnings.length} note(s) from the writer</summary>
-          <ul className="mt-2 list-disc space-y-1 pl-5">
+        <details className="rounded-lg border border-amber-200 bg-amber-50/60 px-4 py-3 text-sm">
+          <summary className="cursor-pointer font-medium text-amber-900">
+            {run.warnings.length} note{run.warnings.length > 1 ? 's' : ''} from the agent
+          </summary>
+          <ul className="mt-2 list-disc space-y-1 pl-5 text-muted">
             {run.warnings.map((w, i) => (
               <li key={i}>{w}</li>
             ))}
@@ -82,19 +139,25 @@ export function RunPage() {
         </details>
       )}
 
-      {run.status === 'running' && (
-        <Card>
-          <p className="animate-pulse text-slate-600">
-            Working on it… research and writing can take a few minutes. This page updates by itself.
+      {researching && <ResearchProgress sections={run.progress!.sections} writing={run.progress!.writing} />}
+
+      {run.status === 'running' && !researching && (
+        <Notice>
+          <p className="flex items-center gap-3 font-medium">
+            <Spinner /> {WORKING_TEXT[step] ?? 'Working'}
           </p>
-        </Card>
+          <p className="pl-7 text-muted">This page updates by itself.</p>
+        </Notice>
       )}
 
       {run.status === 'failed' && (
-        <Card title="Something went wrong">
-          <ErrorText>{run.error ?? 'The run failed.'}</ErrorText>
-          <Button onClick={retry}>Retry from where it stopped</Button>
-        </Card>
+        <Notice tone="error">
+          <p className="font-medium">The run stopped</p>
+          <p className="text-muted">{run.error ?? 'Something went wrong.'}</p>
+          <Button className="mt-3" onClick={retry}>
+            Continue from where it stopped
+          </Button>
+        </Notice>
       )}
 
       {pause?.type === 'approve_sub_topics' && (
@@ -102,8 +165,7 @@ export function RunPage() {
       )}
       {pause?.type === 'review_blog' && (
         <ReviewStep
-          key={pause.markdown.length + pause.notice}
-          markdown={pause.markdown}
+          key={pause.markdown}
           html={pause.html}
           score={pause.evaluator_score}
           issues={pause.evaluator_issues}
@@ -113,16 +175,11 @@ export function RunPage() {
         />
       )}
       {pause?.type === 'choose_output' && (
-        <OutputStep
-          title={pause.title}
-          description={pause.description}
-          platforms={pause.available_platforms}
-          onAnswer={answer}
-        />
+        <OutputStep title={pause.title} description={pause.description} platforms={pause.available_platforms} onAnswer={answer} />
       )}
 
       {run.status === 'completed' && (
-        <FinishedStep runId={runId} downloads={run.downloads} publications={run.publications} />
+        <FinishedStep runId={runId} downloads={run.downloads} publications={run.publications} onPublished={load} />
       )}
     </div>
   )
