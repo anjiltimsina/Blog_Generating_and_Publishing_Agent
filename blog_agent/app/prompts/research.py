@@ -27,15 +27,31 @@ Search results:
 {results}"""
 
 
-EVALUATE_PROMPT = """Score these research notes from 0.0 to 1.0 for the sub-topic below.
-Good notes are relevant, specific (facts, figures) and cite their sources.
+EVALUATE_PROMPT = """You review research notes that a writer will use for one section of a blog.
+Score them from 0.0 to 1.0 against the sub-topic below.
 
 Sub-topic: {title}: {description}
+
+Scale (pick the closest anchor, then adjust by at most 0.05):
+- 0.9: covers the whole sub-topic with several specific, cited points. A writer
+  could draft a strong section from these notes alone.
+- 0.7: relevant and mostly specific, with citations. Small gaps, but a writer
+  could draft a solid section.
+- 0.5: relevant but mostly general statements, few specifics, or a key part of
+  the sub-topic is missing.
+- 0.3: thin, mostly off-topic, or largely uncited.
+- 0.1: empty, or says the results did not contain useful information.
+
+What counts as specific: figures, dates, named places, organisations, projects
+or programmes, concrete examples, and direct findings from a source. Do NOT
+lower the score only because there are few numbers; some sub-topics (social
+effects, community stories) are naturally described through examples instead.
 
 Notes:
 {notes}
 
-Give the score and one sentence on what is missing or weak."""
+Give the score, and one sentence on the single most important thing that is
+missing or weak (this guides the next search query)."""
 
 GLOBAL_KEYWORD_LINE = """The user's general keywords for the whole blog: {keywords}
 Use them only where they fit THIS sub-topic; don't force them in."""
