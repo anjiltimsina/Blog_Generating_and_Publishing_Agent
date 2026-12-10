@@ -39,7 +39,7 @@ class User(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     # set once the user has left the welcome samples page; shown only on the first sign-in
     seen_samples_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    
+
 class UserIntegration(Base):
     """A user's connection to one publishing platform. The secret is Fernet-encrypted."""
 
@@ -59,7 +59,7 @@ class UserIntegration(Base):
     secret_encrypted: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)
-
+    
 class RunEvent(Base):
     """One step of a run's progress (a search, a score...), shown live in the frontend.
     Append-only, so parallel research workers never overwrite each other."""
@@ -74,5 +74,3 @@ class RunEvent(Base):
     kind: Mapped[str] = mapped_column(String(32))
     data: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
-    # set once the user has left the welcome samples page; shown only on the first sign-in
-    seen_samples_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
