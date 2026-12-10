@@ -126,18 +126,7 @@ export function RunPage() {
 
       <ErrorText>{error}</ErrorText>
 
-      {run.warnings.length > 0 && (
-        <details className="rounded-lg border border-amber-200 bg-amber-50/60 px-4 py-3 text-sm">
-          <summary className="cursor-pointer font-medium text-amber-900">
-            {run.warnings.length} note{run.warnings.length > 1 ? 's' : ''} from the agent
-          </summary>
-          <ul className="mt-2 list-disc space-y-1 pl-5 text-muted">
-            {run.warnings.map((w, i) => (
-              <li key={i}>{w}</li>
-            ))}
-          </ul>
-        </details>
-      )}
+        
 
       {researching && <ResearchProgress sections={run.progress!.sections} writing={run.progress!.writing} />}
 
@@ -178,8 +167,14 @@ export function RunPage() {
         <OutputStep title={pause.title} description={pause.description} platforms={pause.available_platforms} onAnswer={answer} />
       )}
 
-      {run.status === 'completed' && (
-        <FinishedStep runId={runId} downloads={run.downloads} publications={run.publications} onPublished={load} />
+            {run.status === 'completed' && (
+        <FinishedStep
+          runId={runId}
+          downloads={run.downloads}
+          publications={run.publications}
+          problems={run.warnings.filter((w) => w.startsWith('Publishing to') || w.startsWith("Platform '"))}
+          onPublished={load}
+        />
       )}
     </div>
   )

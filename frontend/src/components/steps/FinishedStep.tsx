@@ -2,12 +2,19 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import DOMPurify from 'dompurify'
 import { marked } from 'marked'
-import { downloadFile, getRunMarkdown, listIntegrations, publishRun, type Publication } from '../../lib/api'
+import { downloadFile, getRunMarkdown, listIntegrations, publishRun, type Integration, type Publication } from '../../lib/api'
+
 import { PLATFORMS } from '../../lib/platforms'
 import { ArrowIcon, DownloadIcon } from '../icons'
 import { Button, ErrorText, Section } from '../ui'
 
-type Props = { runId: string; downloads: string[]; publications: Publication[]; onPublished: () => void }
+type Props = {
+  runId: string
+  downloads: string[]
+  publications: Publication[]
+  problems: string[]
+  onPublished: () => void
+}
 
 /** dev.to drafts have no public page (their link is a 404), so send people to the dashboard instead. */
 function publicationLink(p: Publication): { href: string; label: string } | null {
@@ -16,17 +23,21 @@ function publicationLink(p: Publication): { href: string; label: string } | null
   return p.url ? { href: p.url, label: 'Open' } : null
 }
 
-export function FinishedStep({ runId, downloads, publications, onPublished }: Props) {
+export function FinishedStep({ runId, downloads, publications, problems, onPublished }: Props) {
   const [error, setError] = useState('')
-  const [connected, setConnected] = useState<string[]>([])
+  const [integrations, setIntegrations] = useState<Integration[]>([])
+  const connected = integrations.map((i) => i.platform)
+  const accountFor = (platform: string) => integrations.find((i) => i.platform === platform)?.account
+
+
   const [busy, setBusy] = useState('')
   const [markdown, setMarkdown] = useState<string | null>(null)
   const [readError, setReadError] = useState('')
 
   useEffect(() => {
     listIntegrations()
-      .then((items) => setConnected(items.map((i) => i.platform)))
-      .catch(() => setConnected([]))
+      .then(setIntegrations)
+      .catch(() => setIntegrations([]))
   }, [])
 
   useEffect(() => {
@@ -77,7 +88,20 @@ export function FinishedStep({ runId, downloads, publications, onPublished }: Pr
               return (
                 <li key={i} className="flex flex-wrap items-center gap-x-4 gap-y-1 py-3 text-sm">
                   <span className="font-medium">{PLATFORMS[p.platform]?.name ?? p.platform}</span>
-                  <span className="text-muted">{p.draft ? 'Saved as draft' : 'Published'}</span>
+                                    <span className="text-muted">
+                    {p.draft ? 'Saved as draft' : 'Published'}
+                    {accountFor(p.platform) && (
+                      <>
+                        {' '}
+                        in account <span className="font-medium text-ink">{accountFor(p.platform)}</span>
+                      </>
+                    )}
+                  </span>
+                  {p.platform === 'devto' && p.draft && (
+                    <span className="w-full text-xs text-faint">
+                      To see it, log in to dev.to as this account, then open your dashboard.
+                    </span>
+                  )}                  
                   {link?.href && (
                     <a
                       href={link.href}
@@ -110,6 +134,9 @@ export function FinishedStep({ runId, downloads, publications, onPublished }: Pr
             </div>
           )}
         </div>
+        {problems.map((p) => (
+          <ErrorText key={p}>{p}</ErrorText>
+        ))}
         <ErrorText>{error}</ErrorText>
       </Section>
 
