@@ -38,5 +38,14 @@ class DevToPublisher(Publisher):
             },
             timeout=30,
         )
+        if response.status_code in (400, 422):
+            # dev.to says why it refused the article; pass that on instead of a bare status code
+            try:
+                reason = response.json().get("error") or response.text
+            except ValueError:
+                reason = response.text
+            raise PublisherError(f"dev.to refused the article: {str(reason)[:300]}")
+        if response.status_code == 401:
+            raise PublisherError("dev.to rejected the API key. Reconnect dev.to on the Accounts page.")
         response.raise_for_status()
         return PublishResult(self.name, response.json().get("url"), draft)

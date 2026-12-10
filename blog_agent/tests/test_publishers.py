@@ -78,3 +78,15 @@ def test_error_messages_never_contain_the_secret(monkeypatch):
     with pytest.raises(PublisherError) as exc:
         DEV.verify(Credentials("devto", {}, "super-secret-key"))
     assert "super-secret-key" not in str(exc.value)
+
+def test_devto_refusal_reason_is_shown(monkeypatch):
+    def post(url, **kwargs):
+        return httpx.Response(
+            422, json={"error": "Title is too long", "status": 422}, request=httpx.Request("POST", url)
+        )
+
+    monkeypatch.setattr(devto.httpx, "post", post)
+    from app.services.publishers.base import Post
+
+    with pytest.raises(PublisherError, match="Title is too long"):
+        DEV.publish(Credentials("devto", {}, "k"), Post("t", "d", "body", "<p>body</p>"), draft=True)
