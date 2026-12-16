@@ -9,6 +9,7 @@ import { OutputStep } from '../components/steps/OutputStep'
 import { ResearchProgress } from '../components/steps/ResearchProgress'
 import { ReviewStep } from '../components/steps/ReviewStep'
 import { SubTopicsStep } from '../components/steps/SubTopicsStep'
+import { UsagePanel } from '../components/UsagePanel'
 
 const POLL_MS = 3000
 
@@ -143,6 +144,11 @@ export function RunPage() {
         <Notice tone="error">
           <p className="font-medium">The run stopped</p>
           <p className="text-muted">{run.error ?? 'Something went wrong.'}</p>
+          {run.error?.includes('Accounts page') && (
+            <Link to="/accounts" className="inline-block font-medium text-accent underline">
+              Go to Accounts
+            </Link>
+          )}
           <Button className="mt-3" onClick={retry}>
             Continue from where it stopped
           </Button>
@@ -176,6 +182,7 @@ export function RunPage() {
           onPublished={load}
         />
       )}
+      <UsagePanel usage={run.usage} running={run.status === 'running' || run.status === 'waiting_for_approval'} />
       {/* delete: at the bottom, with an inline confirmation */}
       <DeleteBlog runId={runId} running={run.status === 'running'} />
     </div>

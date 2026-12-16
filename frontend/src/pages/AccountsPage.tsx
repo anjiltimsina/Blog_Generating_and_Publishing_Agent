@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { connectDevto, connectWordpress, disconnect, listIntegrations, type Integration } from '../lib/api'
 import { Button, ErrorText, PageTitle, inputClass } from '../components/ui'
+import { AiModelSection } from '../components/AiModelSection'
 
 export function AccountsPage() {
   const [items, setItems] = useState<Integration[] | null>(null)
@@ -35,11 +36,15 @@ export function AccountsPage() {
     <div className="mx-auto max-w-3xl">
       <PageTitle
         eyebrow="Settings"
-        title="Publishing accounts"
-        subtitle="Connect your own accounts so finished blogs can be posted for you. Keys are checked before they are saved, stored encrypted, and never shown again."
+        title="Accounts"
+        subtitle="Your AI key writes the blogs; your publishing accounts post them. Keys are checked before they are saved, stored encrypted, never shown again, and you can delete them at any time."
       />
+      <div className="border-t border-line">
+        <AiModelSection />
+      </div>
+      <h2 className="mt-6 border-t border-line pt-8 font-serif text-3xl font-semibold">Publishing</h2>
       <ErrorText>{error}</ErrorText>
-      <div className="divide-y divide-line border-y border-line">
+      <div className="divide-y divide-line border-b border-line">
         <Platform
           name="dev.to"
           about="Posts go to your dev.to dashboard."

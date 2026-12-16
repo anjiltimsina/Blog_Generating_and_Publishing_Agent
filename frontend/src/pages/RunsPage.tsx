@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { listRuns, type RunSummary } from '../lib/api'
 import { StatusBadge } from '../components/StatusBadge'
 import { ErrorText, PageTitle } from '../components/ui'
+import { cost, tokens } from '../lib/usage'
 
 const formatDate = (iso: string) =>
   new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' })
@@ -47,6 +48,13 @@ export function RunsPage() {
       )}
 
       {runs && runs.length > 0 && (
+        <>
+        <div className="hidden gap-x-6 px-2 pb-2 text-xs uppercase tracking-[0.08em] text-faint sm:flex">
+          <span className="flex-1">Blog</span>
+          <span>Status</span>
+          <span className="w-36 text-right">Tokens</span>
+          <span className="w-36 text-right">Date</span>
+        </div>
         <ul className="divide-y divide-line border-y border-line">
           {runs.map((run) => (
             <li key={run.run_id}>
@@ -56,12 +64,37 @@ export function RunsPage() {
               >
                 <span className="min-w-0 flex-1 font-serif text-xl group-hover:text-accent">{run.topic}</span>
                 <StatusBadge status={run.status} />
+                <TokensCell run={run} />
                 <span className="w-36 text-right text-sm text-faint">{formatDate(run.created_at)}</span>
               </Link>
             </li>
           ))}
         </ul>
+        <p className="mt-3 text-xs text-faint">
+          Cost is an estimate from public prices, shown only for models with a known price.
+        </p>
+        </>
       )}
     </>
+  )
+}
+
+/** Tokens used so far, with the estimated cost when the model's price is known. */
+function TokensCell({ run }: { run: RunSummary }) {
+  const u = run.usage
+  const working = run.status === 'running' || run.status === 'waiting_for_approval'
+  return (
+    <span className="w-36 text-right text-sm tabular-nums">
+      {!u ? (
+        <span className="text-faint">–</span>
+      ) : (
+        <>
+          <span className="text-ink">{tokens(u.total_tokens)}</span>{' '}
+          <span className="text-faint">
+            {working ? 'so far' : u.cost_usd == null ? 'price unknown' : `≈ ${cost(u.cost_usd)}`}
+          </span>
+        </>
+      )}
+    </span>
   )
 }

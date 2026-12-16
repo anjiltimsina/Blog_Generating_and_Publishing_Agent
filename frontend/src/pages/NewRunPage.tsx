@@ -1,8 +1,8 @@
-import { useState, type FormEvent } from 'react'
-import { useNavigate } from 'react-router-dom'
-import { startRun } from '../lib/api'
+import { useEffect, useState, type FormEvent } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
+import { getAi, startRun, type AiSettings } from '../lib/api'
 import { KeywordInput } from '../components/KeywordInput'
-import { Button, ErrorText, Eyebrow, Field, inputClass } from '../components/ui'
+import { Button, ErrorText, Eyebrow, Field, Notice, inputClass } from '../components/ui'
 
 const DEPTHS = [
   { value: 'low', label: 'Quick', hint: 'Fewer sources, a few minutes' },
@@ -27,6 +27,14 @@ export function NewRunPage() {
   const [pdfs, setPdfs] = useState<File[]>([])
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [ai, setAi] = useState<AiSettings | null>(null)
+
+useEffect(() => {
+    getAi()
+      .then(setAi)
+      .catch(() => setAi(null))
+  }, [])
+const noKey = ai !== null && !ai.connected
 
   async function submit(e: FormEvent) {
     e.preventDefault()
@@ -51,6 +59,28 @@ export function NewRunPage() {
 
   return (
     <form onSubmit={submit} className="mx-auto max-w-3xl">
+            {noKey && (
+        <div className="mb-8">
+          <Notice tone="warn">
+            <p className="font-medium">Add your AI key first</p>
+            <p className="text-muted">
+              Blogs are written with your own Gemini, Cerebras or OpenAI key.{' '}
+              <Link to="/accounts" className="font-medium text-accent underline">
+                Add it on Accounts
+              </Link>
+              , then come back here.
+            </p>
+          </Notice>
+        </div>
+      )}
+      {ai?.connected && (
+        <p className="mb-6 text-xs text-faint">
+          Writing with {ai.provider_name} · <span className="font-mono">{ai.model}</span>{' '}
+          <Link to="/accounts" className="underline">
+            change
+          </Link>
+        </p>
+      )}
       <Eyebrow>New blog</Eyebrow>
       <textarea
         required
@@ -126,7 +156,7 @@ export function NewRunPage() {
       </div>
 
       <div className="mt-8 flex items-center gap-4">
-        <Button disabled={busy || topic.trim().length < 3}>{busy ? 'Starting…' : 'Create plan'}</Button>
+                <Button disabled={busy || noKey || topic.trim().length < 3}>{busy ? 'Starting…' : 'Create plan'}</Button>
         <ErrorText>{error}</ErrorText>
       </div>
     </form>

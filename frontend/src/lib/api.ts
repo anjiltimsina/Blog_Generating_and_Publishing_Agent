@@ -97,6 +97,21 @@ export type RunSummary = {
   topic: string
   status: RunStatus
   created_at: string
+  /** null for blogs made before usage was recorded */
+  usage?: { total_tokens: number; cost_usd: number | null } | null
+}
+
+export type StageUsage = { stage: string; input_tokens: number; output_tokens: number }
+
+export type RunUsage = {
+  provider: AiProvider
+  model: string
+  input_tokens: number
+  output_tokens: number
+  total_tokens: number
+  calls: number
+  cost_usd: number | null
+  stages: StageUsage[]
 }
 
 export const listRuns = () => request<RunSummary[]>('/runs?limit=50')
@@ -143,6 +158,7 @@ export type RunDetail = RunSummary & {
   downloads: string[]
   publications: Publication[]
   progress?: { sections: SectionProgress[]; writing: boolean }
+  usage?: RunUsage | null
 }
 
 export const getRun = (id: string) => request<RunDetail>(`/runs/${id}`)
@@ -210,3 +226,33 @@ export const connectWordpress = (url: string, username: string, appPassword: str
 
 export const disconnect = (platform: string) =>
   request<void>(`/me/integrations/${platform}`, { method: 'DELETE' })
+
+// ---------- the user's own AI key ----------
+
+export type AiProvider = 'gemini' | 'cerebras' | 'openai'
+
+export type AiSettings =
+  | { connected: false }
+  | {
+      connected: true
+      provider: AiProvider
+      provider_name: string
+      model: string
+      key_hint: string
+      checked_at: string
+    }
+
+export const getAi = () => request<AiSettings>('/me/ai')
+
+/** Text models the key can use, read live from the provider. No key: use the saved one. */
+export const listAiModels = (provider: AiProvider, apiKey?: string) =>
+  request<{ models: string[] }>('/me/ai/models', {
+    method: 'POST',
+    body: json({ provider, api_key: apiKey || null }),
+  })
+
+/** Checks the key and model with one tiny request, then saves them. */
+export const saveAi = (provider: AiProvider, model: string, apiKey?: string) =>
+  request<AiSettings>('/me/ai', { method: 'PUT', body: json({ provider, model, api_key: apiKey || null }) })
+
+export const deleteAi = () => request<void>('/me/ai', { method: 'DELETE' })
