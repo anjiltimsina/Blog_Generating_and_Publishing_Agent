@@ -3,6 +3,9 @@ import logging
 from sqlalchemy import update
 
 from app.api.runtime import runtime
+from app.llm.context import use_ai
+from app.services.ai_settings import ai_config_for_run
+from app.services.usage import UsageRecorder
 from app.db.models import Run
 from app.graph.builder import run_config
 from app.schemas.blog import RunStatus
@@ -31,14 +34,27 @@ def _finish(run_id: str, status: str, error: str | None = None, publications=Non
         session.commit()
 
 
+NO_KEY = "No AI key is saved for your account. Add one on the Accounts page, then click Continue."
+
+
 def execute(run_id: str, graph_input) -> None:
     """Run the graph until its next pause or its end. Runs in a background thread.
-    graph_input: initial state, a Command(resume=...), or None (continue from checkpoint)."""
+    graph_input: initial state, a Command(resume=...), or None (continue from checkpoint).
+    Every model call uses the run owner's own key and is counted for the usage panel."""
+    with runtime.session_factory() as session:
+        ai = ai_config_for_run(session, run_id)
+    if ai is None:
+        _finish(run_id, RunStatus.failed.value, error=NO_KEY)
+        return
+
+    config = {**run_config(run_id), "callbacks": [UsageRecorder(run_id, ai)]}
     try:
-        result = runtime.graph.invoke(graph_input, run_config(run_id))
+        with use_ai(ai):
+            result = runtime.graph.invoke(graph_input, config)
     except Exception as exc:
         log.exception("Run %s failed", run_id)
-        _finish(run_id, RunStatus.failed.value, error=f"{type(exc).__name__}: {exc}"[:500])
+        message = f"{type(exc).__name__}: {exc}".replace(ai.api_key, "[your key]")
+        _finish(run_id, RunStatus.failed.value, error=message[:500])
         return
     if result.get("__interrupt__"):
         _finish(run_id, RunStatus.waiting_for_approval.value)

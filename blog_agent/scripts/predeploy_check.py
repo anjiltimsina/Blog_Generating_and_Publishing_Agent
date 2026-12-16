@@ -25,12 +25,7 @@ def check(ok: bool, label: str) -> None:
 
 
 check(len(settings.jwt_secret) >= 32, "JWT_SECRET is set (32+ characters)")
-check(bool(settings.cerebras_api_key), "CEREBRAS_API_KEY is set")
 check(bool(settings.tavily_api_key), "TAVILY_API_KEY is set")
-check(
-    all([settings.fast_model, settings.strong_model, settings.worker_model, settings.evaluator_model]),
-    "all four model IDs are set",
-)
 report("OK" if not settings.allow_registration else "WARN", "ALLOW_REGISTRATION=false (invite-only)")
 report("OK" if settings.max_runs_per_day <= 5 else "WARN", f"MAX_RUNS_PER_DAY is {settings.max_runs_per_day}")
 try:
@@ -57,14 +52,6 @@ try:
 except Exception as exc:
     report("FAIL", f"database connection failed: {type(exc).__name__}")
 
-if "--live" in sys.argv:
-    try:
-        from app.llm.factory import ModelRole, get_llm
-
-        answer = get_llm(ModelRole.fast).invoke("Reply with one word: ok").text
-        check(bool(answer.strip()), "live LLM call works")
-    except Exception as exc:
-        report("FAIL", f"live LLM call failed: {type(exc).__name__}")
 
 print("\nREADY" if failures == 0 else f"\n{failures} problem(s) to fix")
 sys.exit(1 if failures else 0)

@@ -15,15 +15,9 @@ class Settings(BaseSettings):
         """Same database in the plain form psycopg (and LangGraph) expect."""
         return self.database_url.replace("postgresql+psycopg://", "postgresql://", 1)
 
-    # API keys
-    cerebras_api_key: str = Field(default="", repr=False)
+    # Web search stays on the server's key. AI models run on each user's own key
+    # (saved on the Accounts page), so there is no server model or AI key here.
     tavily_api_key: str = Field(default="", repr=False)
-
-    # Model IDs by role
-    fast_model: str = ""
-    strong_model: str = ""
-    worker_model: str = ""
-    evaluator_model: str = ""
 
     # Blog defaults
     default_num_sections: int = 5

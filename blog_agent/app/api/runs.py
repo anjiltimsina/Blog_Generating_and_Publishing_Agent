@@ -33,6 +33,9 @@ from app.services.integrations import connected_platforms
 from app.services.reference import extract_pdf_text
 from app.services.runs import claim_run, execute, pause_info
 
+from app.services.ai_settings import get_ai_config
+from app.services.usage import usage_for_run, usage_totals
+
 router = APIRouter(prefix="/runs", tags=["runs"])
 
 MAX_PDFS = 3
@@ -105,6 +108,9 @@ def start_run(
     )
     if used_today >= settings.max_runs_per_day:
         raise HTTPException(429, f"Daily limit of {settings.max_runs_per_day} runs reached.")
+    
+    if get_ai_config(session, user.id) is None:
+        raise HTTPException(400, "Add your AI key on the Accounts page first.")
 
     try:
         req = BlogRequest(
@@ -155,8 +161,9 @@ def list_runs(
         .order_by(Run.created_at.desc())
         .limit(min(limit, 100))
     )
-    return [_summary(r) for r in rows]
-
+    runs = list(rows)
+    usage = usage_totals(session, [r.id for r in runs])
+    return [{**_summary(r), "usage": usage.get(r.id)} for r in runs]
 
 @router.get("/{run_id}")
 def get_run(
@@ -175,6 +182,7 @@ def get_run(
         "downloads": ["md", "html"] if values.get("draft_markdown") else [],
         "publications": run.publications or [],
         "progress": research_progress(session, run_id, values.get("sub_topics") or []),
+        "usage": usage_for_run(session, run_id),
     }
 
 

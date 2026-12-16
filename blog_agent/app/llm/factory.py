@@ -1,13 +1,14 @@
-from enum import Enum
-from functools import lru_cache
 import json
 import re
-from langchain_cerebras import ChatCerebras
-from langchain_core.language_models import BaseChatModel
-from pydantic import BaseModel
-from langchain_core.runnables import RunnableLambda  # add to imports
+from enum import Enum
+from functools import lru_cache
 
-from app.core.config import settings
+from langchain_core.language_models import BaseChatModel
+from langchain_core.runnables import RunnableLambda
+from pydantic import BaseModel
+
+from app.llm.context import current_ai
+from app.llm.providers import build_chat_model
 
 
 class ModelRole(str, Enum):
@@ -17,24 +18,25 @@ class ModelRole(str, Enum):
     evaluator = "evaluator"  # research quality + blog review
 
 
-# One place to tune each role: which model, how much thinking, how creative.
+# Every role uses the run owner's one chosen model; only how creative it is changes.
 ROLE_CONFIG = {
-    ModelRole.fast:      dict(model=lambda: settings.fast_model,      effort="low",    temperature=0.2),
-    ModelRole.strong:    dict(model=lambda: settings.strong_model,    effort="high",   temperature=0.5),
-    ModelRole.worker:    dict(model=lambda: settings.worker_model,    effort="medium", temperature=0.3),
-    ModelRole.evaluator: dict(model=lambda: settings.evaluator_model, effort="medium", temperature=0.0),
+    ModelRole.fast:      dict(effort="low",    temperature=0.2),
+    ModelRole.strong:    dict(effort="high",   temperature=0.5),
+    ModelRole.worker:    dict(effort="medium", temperature=0.3),
+    ModelRole.evaluator: dict(effort="medium", temperature=0.0),
 }
 
 
-@lru_cache
-def get_llm(role: ModelRole) -> BaseChatModel:
+@lru_cache(maxsize=64)
+def _model(provider: str, model: str, api_key: str, role: ModelRole) -> BaseChatModel:
     cfg = ROLE_CONFIG[role]
-    return ChatCerebras(
-        model=cfg["model"](),
-        api_key=settings.cerebras_api_key,
-        temperature=cfg["temperature"],
-        reasoning_effort=cfg["effort"],
-    )
+    return build_chat_model(provider, model, api_key, temperature=cfg["temperature"], effort=cfg["effort"])
+
+
+def get_llm(role: ModelRole) -> BaseChatModel:
+    """The chat model for this role, on the key of the user whose blog is running."""
+    ai = current_ai()
+    return _model(ai.provider, ai.model, ai.api_key, role)
 
 
 def _extract_json(text: str) -> str:

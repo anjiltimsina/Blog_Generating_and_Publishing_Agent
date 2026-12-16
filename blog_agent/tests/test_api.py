@@ -6,6 +6,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
+from app.api import ai as ai_api
 from app.api import auth as auth_api
 from app.api import integrations as integrations_api
 from app.api import runs as runs_api
@@ -14,6 +15,8 @@ from app.core.config import settings
 from app.core.security import create_access_token, hash_password
 from app.db.models import Run, User
 from app.db.session import Base, get_session
+from app.llm.context import AIConfig
+from app.services.ai_settings import save_ai_config
 
 PASSWORD = "correct-horse-1"
 
@@ -46,11 +49,14 @@ class Api:
     def __init__(self, app, Session, started):
         self.app, self.Session, self.started = app, Session, started
 
-    def make_user(self, email="alice@mail.com") -> str:
+    def make_user(self, email="alice@mail.com", ai=True) -> str:
+        """A user who has already saved their own AI key, unless ai=False."""
         with self.Session() as session:
             user = User(email=email, password_hash=hash_password(PASSWORD))
             session.add(user)
             session.commit()
+            if ai:
+                save_ai_config(session, user.id, AIConfig("cerebras", "gpt-oss-120b", "csk-test-key-1234"))
             return user.id
 
     def client_for(self, user_id: str) -> TestClient:
@@ -77,6 +83,7 @@ def api(monkeypatch):
     app.include_router(auth_api.router)
     app.include_router(runs_api.router)
     app.include_router(integrations_api.router)
+    app.include_router(ai_api.router)
 
     def override():
         with Session() as session:
