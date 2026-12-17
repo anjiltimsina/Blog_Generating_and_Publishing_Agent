@@ -12,16 +12,16 @@ export function KeySetup(props: { onDone: () => void; onLater: () => void; onBac
   const [writing, setWriting] = useState<Extract<AiSettings, { connected: true }> | null>(null)
 
   const later = (
-    <button type="button" onClick={props.onLater} className="px-2 text-sm text-muted underline hover:text-ink">
-      Do this later
-    </button>
+    <Button type="button" variant="secondary" onClick={props.onLater}>
+      Skip for now
+    </Button>
   )
-
+  
   return (
     <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col px-6 py-10 sm:py-12">
       <div className="space-y-3">
-        <p className="text-xs font-medium uppercase tracking-[0.08em] text-muted">One last step</p>
-        {writing && alsoImages ? (
+        <p className="text-xs font-medium uppercase tracking-[0.08em] text-muted">Optional · you can do this later</p>
+                {writing && alsoImages ? (
           <>
             <h1 className="font-serif text-4xl font-semibold leading-tight">Pick the model that draws</h1>
             <p className="max-w-2xl text-muted">
@@ -31,7 +31,9 @@ export function KeySetup(props: { onDone: () => void; onLater: () => void; onBac
           </>
         ) : (
           <>
-            <h1 className="font-serif text-4xl font-semibold leading-tight">Connect the AI that writes for you</h1>
+            <h1 className="font-serif text-4xl font-semibold leading-tight">Blog Agent runs on your own key, so you only pay your provider for what you use. You can skip this and
+              look around first; you’ll only need a key when you create a blog, and you can add it any time on
+              Accounts.</h1>
             <p className="max-w-2xl text-muted">
               Blog Agent runs on your own key, so you only pay your provider for what you use. One writing key is all
               you need; images are optional. You can change or delete it later on Accounts.

@@ -11,8 +11,8 @@ import { Button } from '../components/ui'
 
 const TINTS = ['bg-accent-soft text-accent', 'bg-[#f3ead9] text-[#8a5a14]', 'bg-[#e6ebf3] text-mark-cite']
 
-/** After the first sign-in: the sample blogs (step 1), then the AI key (step 2) for anyone
- * without one. With `browse`, the same samples inside the app, from the Samples menu. */
+/** After the first sign-in: the sample blogs (step 1), then the AI key (step 2, optional) for
+ * anyone without one. With `browse`, the same samples inside the app, from the Samples menu. */
 export function WelcomePage({ browse = false }: { browse?: boolean }) {
   const { user, loading, finishWelcome } = useAuth()
   const navigate = useNavigate()
@@ -56,7 +56,8 @@ export function WelcomePage({ browse = false }: { browse?: boolean }) {
     navigate(to, { replace: true })
   }
 
-  /** Users without a writing key set it up next, so they never meet a locked New blog form. */
+  /** Users without a writing key are offered the key step next. It is optional: they can skip
+   * into the site and add the key later on Accounts or on the New blog page. */
   const needsKey = ai !== null && !ai.connected
   const next = () => (needsKey ? setStep('key') : leave('/new'))
   const showSteps = !browse && needsKey
@@ -68,21 +69,23 @@ export function WelcomePage({ browse = false }: { browse?: boolean }) {
       <header className="border-b border-line bg-surface">
         <div className="mx-auto flex max-w-6xl items-center px-6 py-4">
           <span className="font-serif text-xl font-semibold">Blog Agent</span>
-          {showSteps ? (
-            <ol className="ml-auto flex items-center gap-3 text-sm" aria-label="Welcome steps">
+          {showSteps && (
+            <ol className="ml-auto hidden items-center gap-3 text-sm sm:flex" aria-label="Welcome steps">
               <li className={step === 'samples' ? 'font-medium text-ink' : 'text-accent'}>1 · Samples</li>
               <li aria-hidden="true" className="h-px w-7 bg-line-strong" />
               <li className={step === 'key' ? 'font-medium text-ink' : 'text-muted'}>2 · Your AI key</li>
             </ol>
-          ) : (
-            <button onClick={() => leave('/')} className="ml-auto py-2 text-sm font-medium text-muted hover:text-ink">
-              Skip
-            </button>
           )}
+          <button
+            onClick={() => leave('/')}
+            className={`${showSteps ? 'ml-6 sm:ml-8' : 'ml-auto'} py-2 text-sm font-medium text-muted hover:text-ink`}
+          >
+            Skip
+          </button>
         </div>
       </header>
       {step === 'key' ? (
-        <KeySetup onDone={() => leave('/new')} onLater={() => leave('/new')} onBack={() => setStep('samples')} />
+        <KeySetup onDone={() => leave('/new')} onLater={() => leave('/')} onBack={() => setStep('samples')} />
       ) : (
         samplesView()
       )}
