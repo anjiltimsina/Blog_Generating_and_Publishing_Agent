@@ -28,4 +28,8 @@ export const PROVIDER_NAMES: Record<string, string> = {
   gemini: 'Google Gemini',
   cerebras: 'Cerebras',
   openai: 'OpenAI',
+  anthropic: 'Claude',
 }
+
+/** "≈ $0.46", or "≈ $0.46+" when some pictures have no known price */
+export const approxCost = (usd: number, partial: boolean) => `≈ ${cost(usd)}${partial ? '+' : ''}`

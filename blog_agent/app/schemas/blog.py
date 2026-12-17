@@ -5,10 +5,10 @@ from app.core.config import settings
 
 
 class ImageDensity(str, Enum):
+    none = "none"  # text only
     little = "little"
     medium = "medium"
     high = "high"
-
 
 class ResearchDepth(str, Enum):
     low = "low"

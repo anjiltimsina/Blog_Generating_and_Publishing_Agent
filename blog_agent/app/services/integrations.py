@@ -35,7 +35,7 @@ def list_integrations(session: Session, user_id: str) -> list[UserIntegration]:
     return list(
         session.scalars(
             select(UserIntegration)
-            .where(UserIntegration.user_id == user_id, UserIntegration.platform != "ai")
+            .where(UserIntegration.user_id == user_id, UserIntegration.platform.not_in(("ai", "ai_image")))
             .order_by(UserIntegration.platform)
         )
     )

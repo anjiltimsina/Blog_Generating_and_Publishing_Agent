@@ -34,6 +34,8 @@ from app.services.reference import extract_pdf_text
 from app.services.runs import claim_run, execute, pause_info
 
 from app.services.ai_settings import get_ai_config
+
+from app.services.image_store import delete_run_images
 from app.services.usage import usage_for_run, usage_totals
 
 router = APIRouter(prefix="/runs", tags=["runs"])
@@ -264,6 +266,8 @@ def delete_run(
     checkpointer = getattr(graph, "checkpointer", None)
     if checkpointer is not None:
         checkpointer.delete_thread(run_id)  # the saved draft and every step of the run
+
+    delete_run_images(session, run_id)  # its pictures stop being served
 
     session.delete(run)  # progress events go with it (ON DELETE CASCADE)
     session.commit()

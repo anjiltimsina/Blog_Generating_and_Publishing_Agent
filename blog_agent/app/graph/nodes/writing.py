@@ -1,12 +1,19 @@
 from app.core.config import settings
 from app.graph.state import BlogState
 from app.llm.factory import ModelRole, get_llm
-from app.prompts.writer import IMAGE_RULES, WRITER_PROMPT
+from app.llm.context import current_images
+from app.prompts.writer import IMAGE_RULES, IMAGE_SLOT_FORMAT, NO_IMAGES_RULE, WRITER_PROMPT
 from app.services.blog_format import  build_draft
 from langchain_core.runnables import RunnableConfig
 from app.services.blog_format import build_draft
 from app.services.progress import report, run_id_of
 
+
+def _image_rule(density: str) -> str:
+    """No image model (or "none" chosen): the blog is text only, with no picture slots."""
+    if density not in IMAGE_RULES or current_images() is None:
+        return NO_IMAGES_RULE
+    return IMAGE_SLOT_FORMAT.format(rule=IMAGE_RULES[density])
 
 def _label_reference_text(reference_text: str, sources: list[dict]) -> str:
     """Give the user's reference URLs their source numbers so the writer can cite them."""
@@ -46,8 +53,7 @@ def generate_blog(state: BlogState, config: RunnableConfig | None = None) -> dic
         or "(none)",
         reference=_label_reference_text(state.get("reference_text", ""), sources) or "(none)",
         weak_line=weak_line,
-        image_rule=IMAGE_RULES[state.get("image_density", "medium")],
-    )
+        image_rule=_image_rule(state.get("image_density", "medium")),    )
 
     draft = get_llm(ModelRole.strong).invoke(prompt).text
     return build_draft(draft, sources)

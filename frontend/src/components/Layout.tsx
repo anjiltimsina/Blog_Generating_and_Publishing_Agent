@@ -5,6 +5,8 @@ import { SAMPLES } from '../lib/samples'
 const NAV = [
   { to: '/', label: 'My blogs', end: true },
   { to: '/new', label: 'New blog', end: false },
+  // the sample blogs stay one click away after the welcome screens
+  ...(SAMPLES.length ? [{ to: '/samples', label: 'Samples', end: false }] : []),
   { to: '/accounts', label: 'Accounts', end: false },
 ]
 

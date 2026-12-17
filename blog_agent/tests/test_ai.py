@@ -18,7 +18,7 @@ from app.services import pricing, usage
 from app.services.ai_settings import get_ai_config
 from app.services.usage import UsageRecorder, _summarize
 from tests.test_api import api  # noqa: F401  (the shared API fixture)
-
+from langchain_anthropic import ChatAnthropic
 
 # ---------- the API ----------
 
@@ -260,3 +260,141 @@ def test_executor_uses_the_owners_key_and_records_usage(api, monkeypatch):
     runs_service.execute(run_id, {"topic": "x"})
     assert seen["key"] == "csk-test-key-1234"
     assert isinstance(seen["callbacks"][0], UsageRecorder)
+
+
+
+# ---------- Claude ----------
+
+def test_claude_builds_and_lists_newest_first(monkeypatch):
+
+    claude = providers.build_chat_model("anthropic", "claude-sonnet-5-5", "k", 0.2, "low")
+    assert isinstance(claude, ChatAnthropic) and claude.max_tokens == 16000
+
+    get = _fake_get({"data": [{"id": "claude-opus-5-5"}, {"id": "claude-sonnet-5-5"}, {"id": "claude-haiku-5-5"}]})
+    monkeypatch.setattr(providers.httpx, "get", get)
+    assert list_models("anthropic", "k") == ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"]
+    assert get.seen[1]["x-api-key"] == "k"
+    assert pricing.price_of("anthropic", "claude-sonnet-5-5-20261001") == (2.00, 10.00)
+
+
+# ---------- the optional image model ----------
+
+def test_image_model_with_its_own_key(api, monkeypatch):
+    checked = []
+    monkeypatch.setattr("app.api.ai.check_image_model", lambda cfg: checked.append(cfg))
+    uid = api.make_user()  # writing key is Cerebras, which can't draw
+    c = api.client_for(uid)
+    assert c.get("/me/ai/image").json() == {"connected": False}
+
+    # "same key" is refused: the writing key isn't an OpenAI key
+    r = c.put("/me/ai/image", json={"provider": "openai", "model": "gpt-image-1.5", "same_key": True})
+    assert r.status_code == 422 and "another provider" in r.json()["detail"]
+
+    r = c.put("/me/ai/image", json={"provider": "openai", "model": "gpt-image-1.5", "api_key": "sk-img-5555"})
+    assert r.status_code == 200 and checked[0].api_key == "sk-img-5555"
+    body = c.get("/me/ai/image").json()
+    assert body["connected"] and body["key_hint"] == "5555" and body["problem"] is None
+    assert "sk-img" not in str(body)
+    assert c.get("/me/integrations").json() == []  # not a publishing account
+
+    with api.Session() as s:
+        from app.services.ai_settings import get_image_config
+        assert get_image_config(s, uid).api_key == "sk-img-5555"
+    assert c.delete("/me/ai/image").status_code == 204
+    assert c.get("/me/ai/image").json() == {"connected": False}
+
+
+def test_image_model_sharing_the_writing_key(api, monkeypatch):
+    monkeypatch.setattr("app.api.ai.check_image_model", lambda cfg: None)
+    monkeypatch.setattr("app.api.ai.check_model", lambda p, m, k: None)
+    uid = api.make_user(ai=False)
+    c = api.client_for(uid)
+    c.put("/me/ai", json={"provider": "gemini", "model": "gemini-3.6-flash", "api_key": "AIza-writing-1111"})
+    r = c.put("/me/ai/image", json={"provider": "gemini", "model": "gemini-nano-banana-2.1", "same_key": True})
+    assert r.status_code == 200 and r.json()["same_key"]
+    with api.Session() as s:
+        from app.services.ai_settings import get_image_config
+        assert get_image_config(s, uid).api_key == "AIza-writing-1111"
+
+    # deleting the writing key stops the image model too, and says so
+    c.delete("/me/ai")
+    body = c.get("/me/ai/image").json()
+    assert body["connected"] and body["problem"]
+    with api.Session() as s:
+        assert get_image_config(s, uid) is None
+
+
+def test_text_only_blog_gets_no_picture_slots():
+    from app.graph.nodes.writing import _image_rule
+
+    with use_ai(AIConfig("anthropic", "m", "k")):
+        assert "Do not write any" in _image_rule("medium")
+    from app.llm.context import ImageConfig
+
+    with use_ai(AIConfig("anthropic", "m", "k"), ImageConfig("openai", "gpt-image-1.5", "k")):
+        assert "[[IMAGE:" in _image_rule("medium")
+        assert "Do not write any" in _image_rule("none")
+
+
+# ---------- stored pictures ----------
+
+def test_pictures_are_public_and_go_with_their_blog(api):
+    from app.db.models import RunImage
+    from app.services.image_store import save_image
+
+    uid = api.make_user()
+    run_id = api.make_run(uid, "completed")
+    url = save_image(api.Session, run_id, b"PNGDATA", "image/png")
+    name = url.rsplit("/", 1)[1]
+
+    anyone = __import__("fastapi.testclient", fromlist=["TestClient"]).TestClient(api.app)
+    r = anyone.get(f"/images/{name}")
+    assert r.status_code == 200 and r.content == b"PNGDATA" and r.headers["content-type"] == "image/png"
+    assert anyone.get("/images/../../etc.png").status_code == 404
+    assert anyone.get("/images/" + "0" * 32 + ".png").status_code == 404
+
+    assert api.client_for(uid).delete(f"/runs/{run_id}").status_code == 204
+    with api.Session() as s:
+        assert s.query(RunImage).count() == 0
+    assert anyone.get(f"/images/{name}").status_code == 404
+
+
+def test_wordpress_gets_its_own_copy_of_each_picture(api, monkeypatch):
+    from app.services.image_store import save_image
+    from app.services.integrations import Credentials
+    from app.services.publishers import wordpress
+    from app.services.publishers.base import Post
+
+    url = save_image(api.Session, None, b"PNGDATA", "image/png")
+    monkeypatch.setattr(wordpress, "is_public_http_url", lambda u: True)
+    posted = {}
+
+    def post(endpoint, **kw):
+        req = httpx.Request("POST", endpoint)
+        if endpoint.endswith("/media"):
+            posted["media"] = kw["content"]
+            return httpx.Response(201, json={"source_url": "https://blog.example/wp-content/uploads/pump.png"}, request=req)
+        posted["content"] = kw["json"]["content"]
+        return httpx.Response(201, json={"link": "https://blog.example/?p=1"}, request=req)
+
+    monkeypatch.setattr(wordpress.httpx, "post", post)
+    creds = Credentials("wordpress", {"url": "https://blog.example", "username": "a"}, "pw")
+    html = f'<p><img src="{url}" alt="pump"></p>'
+    wordpress.WordPressPublisher().publish(creds, Post("T", "d", "", html), draft=True)
+    assert posted["media"] == b"PNGDATA"
+    assert "wp-content/uploads/pump.png" in posted["content"] and url not in posted["content"]
+
+
+# ---------- usage with pictures ----------
+
+def test_usage_counts_pictures_and_their_cost():
+    text = {"stage": "writing", "provider": "anthropic", "model": "claude-sonnet-5-5", "input": 1_000_000, "output": 0, "images": 0}
+    pic = {"stage": "images", "provider": "openai", "model": "gpt-image-1.5", "input": 0, "output": 0, "images": 1}
+    s = _summarize([text, pic, pic])
+    assert s["images"] == {"count": 2, "provider": "openai", "model": "gpt-image-1.5", "cost_usd": 0.068}
+    assert s["cost_usd"] == round(2.00 + 0.068, 4) and not s["cost_partial"]
+    assert s["calls"] == 1 and [st["stage"] for st in s["stages"]] == ["writing"]
+
+    unknown = {**pic, "model": "some-new-painter"}
+    s = _summarize([text, unknown])
+    assert s["cost_usd"] == 2.00 and s["cost_partial"] and s["images"]["cost_usd"] is None

@@ -28,7 +28,10 @@ export function UsagePanel({ usage, running }: { usage: RunUsage | null | undefi
 
       <dl className="mt-4 grid grid-cols-3 gap-4 border-y border-line py-4">
         <Stat label="Total tokens" value={usage.total_tokens.toLocaleString()} />
-        <Stat label="Estimated cost" value={usage.cost_usd == null ? 'Price unknown' : cost(usage.cost_usd)} />
+                <Stat
+          label={usage.cost_partial ? 'Estimated cost, without pictures' : 'Estimated cost'}
+          value={usage.cost_usd == null ? 'Price unknown' : cost(usage.cost_usd)}
+        />
         <Stat label="Model calls" value={String(usage.calls)} />
       </dl>
 
@@ -60,8 +63,25 @@ export function UsagePanel({ usage, running }: { usage: RunUsage | null | undefi
         </tbody>
       </table>
 
+      {usage.images && (
+        <div className="mt-3 flex flex-wrap items-baseline gap-x-4 gap-y-1 border-t border-line pt-3">
+          <span className="w-24">Images</span>
+          <span className="min-w-0 flex-1 text-muted">
+            {usage.images.count} picture{usage.images.count === 1 ? '' : 's'} ·{' '}
+            {PROVIDER_NAMES[usage.images.provider] ?? usage.images.provider} ·{' '}
+            <span className="font-mono text-[13px]">{usage.images.model}</span>
+          </span>
+          <span className="tabular-nums text-muted">
+            {usage.images.cost_usd == null ? 'price unknown' : `≈ ${cost(usage.images.cost_usd)}`}
+          </span>
+        </div>
+      )}
+
       <p className="mt-4 text-xs text-faint">
-        Billed to your own {provider} key. Web searches are covered by Blog Agent.
+        {usage.images
+          ? `Text billed to your own ${provider} key, pictures to your own ${PROVIDER_NAMES[usage.images.provider] ?? usage.images.provider} key.`
+          : `Billed to your own ${provider} key.`}{' '}
+        Web searches are covered by Blog Agent.
         {usage.cost_usd != null && ' Cost is an estimate from public prices.'}
       </p>
     </section>

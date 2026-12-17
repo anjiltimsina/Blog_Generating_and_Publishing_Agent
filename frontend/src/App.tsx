@@ -20,6 +20,7 @@ export default function App() {
             <Route path="/new" element={<NewRunPage />} />
             <Route path="/runs/:runId" element={<RunPage />} />
             <Route path="/accounts" element={<AccountsPage />} />
+            <Route path="/samples" element={<WelcomePage browse />} />
           </Route>
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { listRuns, type RunSummary } from '../lib/api'
 import { StatusBadge } from '../components/StatusBadge'
 import { ErrorText, PageTitle } from '../components/ui'
-import { cost, tokens } from '../lib/usage'
+import { approxCost, tokens } from '../lib/usage'
 
 const formatDate = (iso: string) =>
   new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' })
@@ -71,8 +71,9 @@ export function RunsPage() {
           ))}
         </ul>
         <p className="mt-3 text-xs text-faint">
-          Cost is an estimate from public prices, shown only for models with a known price.
-        </p>
+          Cost is an estimate from public prices, shown only for models with a known price. A “+” means some
+          pictures have no known price.
+                  </p>
         </>
       )}
     </>
@@ -91,7 +92,7 @@ function TokensCell({ run }: { run: RunSummary }) {
         <>
           <span className="text-ink">{tokens(u.total_tokens)}</span>{' '}
           <span className="text-faint">
-            {working ? 'so far' : u.cost_usd == null ? 'price unknown' : `≈ ${cost(u.cost_usd)}`}
+                        {working ? 'so far' : u.cost_usd == null ? 'price unknown' : approxCost(u.cost_usd, u.cost_partial)}
           </span>
         </>
       )}

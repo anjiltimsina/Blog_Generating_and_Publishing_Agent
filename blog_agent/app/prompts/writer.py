@@ -1,3 +1,9 @@
+NO_IMAGES_RULE = "- Images: none. Do not write any [[IMAGE: ...]] slots or image links."
+IMAGE_SLOT_FORMAT = (
+    "- Images: {rule} Write each slot on its own line as:\n"
+    "  [[IMAGE: one-sentence description of the image]]"
+)
+
 IMAGE_RULES = {
     "little": "Use images sparingly, only where they meaningfully support the content.",
     "medium": "Include images at appropriate points throughout the blog where they improve understanding or visual appeal.",
@@ -28,6 +34,5 @@ Rules:
   list: it is added automatically.
 - Write for a general reader: clear and engaging, no filler. Let each section's length follow
   how much solid material its notes contain.
-- Images: {image_rule} Write each slot on its own line as:
-  [[IMAGE: one-sentence description of the image]]
+{image_rule}
 """

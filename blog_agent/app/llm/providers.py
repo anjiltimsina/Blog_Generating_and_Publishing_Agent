@@ -14,6 +14,7 @@ class Provider:
 
 
 PROVIDERS: dict[str, Provider] = {
+    "anthropic": Provider("Claude", "https://api.anthropic.com/v1/models", "https://platform.claude.com/settings/keys"),
     "gemini": Provider("Google Gemini", "https://generativelanguage.googleapis.com/v1beta/models", "https://aistudio.google.com/apikey"),
     "cerebras": Provider("Cerebras", "https://api.cerebras.ai/v1/models", "https://cloud.cerebras.ai"),
     "openai": Provider("OpenAI", "https://api.openai.com/v1/models", "https://platform.openai.com/api-keys"),
@@ -22,7 +23,8 @@ PROVIDERS: dict[str, Provider] = {
 # OpenAI lists every model it has; only chat models can write a blog
 _OPENAI_CHAT_PREFIXES = ("gpt-", "o1", "o3", "o4", "chatgpt")
 _NOT_FOR_TEXT = ("embedding", "tts", "whisper", "dall-e", "audio", "realtime", "image", "transcribe",
-                 "moderation", "search", "imagen", "veo", "aqa", "live", "computer-use")
+                 "moderation", "search", "imagen", "veo", "aqa", "live", "computer-use", "nano-banana", "lyria")
+ANTHROPIC_VERSION = "2023-06-01"
 
 
 class AIKeyError(Exception):
@@ -39,6 +41,15 @@ def _is_reasoning_openai(model: str) -> bool:
 
 
 def build_chat_model(provider: str, model: str, api_key: str, temperature: float, effort: str) -> BaseChatModel:
+    if provider == "anthropic":
+        from langchain_anthropic import ChatAnthropic
+
+        # Claude's default reply limit is short for a whole blog. Newer Claude models set
+        # their own sampling, so no temperature is sent.
+        return ChatAnthropic(
+            model=model, api_key=api_key, max_tokens=8192 if "claude-3" in model else 16000,
+            max_retries=2, default_request_timeout=180,
+        )
     if provider == "cerebras":
         from langchain_cerebras import ChatCerebras
 
@@ -65,6 +76,8 @@ def list_models(provider: str, api_key: str) -> list[str]:
         raise AIKeyError(f"Unknown provider: {provider}")
     if provider == "gemini":
         headers, params = {"x-goog-api-key": api_key}, {"pageSize": 1000}
+    elif provider == "anthropic":
+        headers, params = {"x-api-key": api_key, "anthropic-version": ANTHROPIC_VERSION}, {"limit": 1000}
     else:
         headers, params = {"Authorization": f"Bearer {api_key}"}, None
     try:
@@ -87,7 +100,10 @@ def list_models(provider: str, api_key: str) -> list[str]:
         names = [m["id"] for m in data.get("data", [])]
         if provider == "openai":
             names = [n for n in names if n.startswith(_OPENAI_CHAT_PREFIXES)]
-    return sorted({n for n in names if not any(word in n for word in _NOT_FOR_TEXT)})
+    names = [n for n in names if not any(word in n for word in _NOT_FOR_TEXT)]
+    if provider == "anthropic":
+        return list(dict.fromkeys(names))  # Claude lists its newest models first
+    return sorted(set(names))
 
 
 def check_model(provider: str, model: str, api_key: str) -> None:

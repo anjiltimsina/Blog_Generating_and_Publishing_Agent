@@ -8,6 +8,7 @@ from sqlalchemy.pool import StaticPool
 
 from app.api import ai as ai_api
 from app.api import auth as auth_api
+from app.api import images as images_api
 from app.api import integrations as integrations_api
 from app.api import runs as runs_api
 from app.api.runtime import runtime
@@ -84,6 +85,7 @@ def api(monkeypatch):
     app.include_router(runs_api.router)
     app.include_router(integrations_api.router)
     app.include_router(ai_api.router)
+    app.include_router(images_api.router)
 
     def override():
         with Session() as session:

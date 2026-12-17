@@ -1,7 +1,7 @@
-"""Which AI provider, model and key the current blog run uses.
+"""Which AI models and keys the current blog run uses.
 
-Each run uses its owner's own key. The executor sets it for the duration of the run;
-LangGraph copies it into every node, including the parallel research workers."""
+Each run uses its owner's own keys. The executor sets them for the duration of the run;
+LangGraph copies them into every node, including the parallel research workers."""
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -9,7 +9,14 @@ from dataclasses import dataclass
 
 @dataclass(frozen=True)
 class AIConfig:
-    provider: str  # "cerebras" | "gemini" | "openai"
+    provider: str  # "anthropic" | "gemini" | "openai" | "cerebras"
+    model: str
+    api_key: str
+
+
+@dataclass(frozen=True)
+class ImageConfig:
+    provider: str  # "gemini" | "openai"
     model: str
     api_key: str
 
@@ -19,6 +26,7 @@ class NoAIModel(RuntimeError):
 
 
 _current: ContextVar[AIConfig | None] = ContextVar("current_ai", default=None)
+_images: ContextVar[ImageConfig | None] = ContextVar("current_images", default=None)
 
 
 def current_ai() -> AIConfig:
@@ -28,10 +36,17 @@ def current_ai() -> AIConfig:
     return config
 
 
+def current_images() -> ImageConfig | None:
+    """The image model for this run, or None for a text-only blog."""
+    return _images.get()
+
+
 @contextmanager
-def use_ai(config: AIConfig):
+def use_ai(config: AIConfig, images: ImageConfig | None = None):
     token = _current.set(config)
+    image_token = _images.set(images)
     try:
         yield
     finally:
+        _images.reset(image_token)
         _current.reset(token)

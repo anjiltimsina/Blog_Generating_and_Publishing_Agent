@@ -38,15 +38,14 @@ class Settings(BaseSettings):
     research_call_retries: int = 2
     research_retry_wait_seconds: float = 2.0
 
-    # Image generation (off until key + model are set)
-    image_api_key: str = Field(default="", repr=False)
-    image_model: str = ""
-    image_base_url: str = "https://api.openai.com/v1"
+        # Images are drawn with each user's own image model (optional, set on Accounts)
     image_size: str = "1024x1024"
-    images_dir: str = "output/images"
+    # This backend's public address. Picture links in blogs point here, so dev.to and
+    # WordPress can load them. On Render: https://<your-backend>.onrender.com
+    public_base_url: str = "http://127.0.0.1:8000"
 
     # Output and publishing
-    exports_dir: str = "output"  # keep images_dir at "<exports_dir>/images"
+    exports_dir: str = "output"
     # Publishing credentials are per user now (see app/services/integrations.py)
 
     # Authentication

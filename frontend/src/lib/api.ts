@@ -98,7 +98,7 @@ export type RunSummary = {
   status: RunStatus
   created_at: string
   /** null for blogs made before usage was recorded */
-  usage?: { total_tokens: number; cost_usd: number | null } | null
+  usage?: { total_tokens: number; cost_usd: number | null; cost_partial: boolean; images: number } | null
 }
 
 export type StageUsage = { stage: string; input_tokens: number; output_tokens: number }
@@ -110,8 +110,11 @@ export type RunUsage = {
   output_tokens: number
   total_tokens: number
   calls: number
-  cost_usd: number | null
+   cost_usd: number | null
+  /** some pictures have no known price, so the cost leaves them out */
+  cost_partial: boolean
   stages: StageUsage[]
+  images: { count: number; provider: string; model: string; cost_usd: number | null } | null
 }
 
 export const listRuns = () => request<RunSummary[]>('/runs?limit=50')
@@ -229,8 +232,7 @@ export const disconnect = (platform: string) =>
 
 // ---------- the user's own AI key ----------
 
-export type AiProvider = 'gemini' | 'cerebras' | 'openai'
-
+export type AiProvider = 'anthropic' | 'gemini' | 'openai' | 'cerebras'
 export type AiSettings =
   | { connected: false }
   | {
@@ -256,3 +258,38 @@ export const saveAi = (provider: AiProvider, model: string, apiKey?: string) =>
   request<AiSettings>('/me/ai', { method: 'PUT', body: json({ provider, model, api_key: apiKey || null }) })
 
 export const deleteAi = () => request<void>('/me/ai', { method: 'DELETE' })
+
+// ---------- the user's own image model (optional) ----------
+
+export type ImageProvider = 'gemini' | 'openai'
+
+export type ImageSettings =
+  | { connected: false }
+  | {
+      connected: true
+      provider: ImageProvider
+      provider_name: string
+      model: string
+      same_key: boolean
+      key_hint: string
+      checked_at: string
+      /** set when it can't be used, e.g. it shared a writing key that was deleted */
+      problem: string | null
+    }
+
+export const getImageAi = () => request<ImageSettings>('/me/ai/image')
+
+export const listImageModels = (provider: ImageProvider, apiKey: string | undefined, sameKey: boolean) =>
+  request<{ models: string[] }>('/me/ai/image/models', {
+    method: 'POST',
+    body: json({ provider, api_key: apiKey || null, same_key: sameKey }),
+  })
+
+/** Draws one small test picture to check the key and model, then saves them. */
+export const saveImageAi = (provider: ImageProvider, model: string, apiKey: string | undefined, sameKey: boolean) =>
+  request<ImageSettings>('/me/ai/image', {
+    method: 'PUT',
+    body: json({ provider, model, api_key: apiKey || null, same_key: sameKey }),
+  })
+
+export const deleteImageAi = () => request<void>('/me/ai/image', { method: 'DELETE' })

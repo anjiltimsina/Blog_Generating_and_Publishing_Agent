@@ -19,4 +19,5 @@ PyJWT
 email-validator
 cryptography
 langchain-openai
+langchain-anthropic
 httpx

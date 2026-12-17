@@ -1,11 +1,14 @@
+import logging
 from urllib.parse import urlparse
 
 import httpx
 
+from app.services.image_store import EXTENSIONS, IMAGE_LINK, load_image
 from app.services.integrations import Credentials
 from app.services.publishers.base import Post, Publisher, PublisherError, PublishResult
 from app.services.url_guard import is_public_http_url
 
+log = logging.getLogger(__name__)
 
 class WordPressPublisher(Publisher):
     name = "wordpress"
@@ -47,13 +50,45 @@ class WordPressPublisher(Publisher):
         except ValueError:
             raise PublisherError("That URL did not answer like a WordPress site.") from None
 
+    def _upload_pictures(self, creds: Credentials, html: str) -> str:
+        """Copy the blog's pictures into the site's own media library and point the post at
+        them. A picture that fails to upload keeps its public link to Blog Agent."""
+        from app.api.runtime import runtime  # imported here: the runtime imports the graph
+
+        for image_id in dict.fromkeys(m.group(1) for m in IMAGE_LINK.finditer(html)):
+            with runtime.session_factory() as session:
+                image = load_image(session, image_id)
+                data, mime = (image.data, image.mime) if image else (None, None)
+            if data is None:
+                continue
+            try:
+                response = httpx.post(
+                    self._api(creds, "media"),
+                    auth=self._auth(creds),
+                    content=data,
+                    headers={
+                        "Content-Type": mime,
+                        "Content-Disposition": f'attachment; filename="blog-image-{image_id[:12]}.{EXTENSIONS.get(mime, "png")}"',
+                    },
+                    timeout=60,
+                )
+                response.raise_for_status()
+                source_url = response.json().get("source_url")
+            except (httpx.HTTPError, ValueError):
+                log.warning("Could not upload picture %s to WordPress", image_id)
+                continue
+            if source_url:
+                html = IMAGE_LINK.sub(lambda m, i=image_id, u=source_url: u if m.group(1) == i else m.group(0), html)
+        return html
+
     def publish(self, creds: Credentials, post: Post, draft: bool) -> PublishResult:
+        content = self._upload_pictures(creds, post.html)
         response = httpx.post(
             self._api(creds, "posts"),
             auth=self._auth(creds),
             json={
                 "title": post.title,
-                "content": post.html,
+                "content": content,
                 "excerpt": post.description,
                 "status": "draft" if draft else "publish",
             },

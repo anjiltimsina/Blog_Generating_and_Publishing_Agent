@@ -26,6 +26,10 @@ def check(ok: bool, label: str) -> None:
 
 check(len(settings.jwt_secret) >= 32, "JWT_SECRET is set (32+ characters)")
 check(bool(settings.tavily_api_key), "TAVILY_API_KEY is set")
+check(
+    settings.public_base_url.startswith("https://") or "127.0.0.1" in settings.public_base_url or "localhost" in settings.public_base_url,
+    f"PUBLIC_BASE_URL is {settings.public_base_url}",
+)
 report("OK" if not settings.allow_registration else "WARN", "ALLOW_REGISTRATION=false (invite-only)")
 report("OK" if settings.max_runs_per_day <= 5 else "WARN", f"MAX_RUNS_PER_DAY is {settings.max_runs_per_day}")
 try:

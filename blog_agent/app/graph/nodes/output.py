@@ -98,7 +98,7 @@ def publish_to_platforms(state: BlogState) -> dict:
     published: list[dict] = []
     warnings: list[str] = []
     if had_local_images:
-        warnings.append("Generated images are not uploaded to platforms yet; they were left out.")
+        warnings.append("Some older pictures were saved on the server only, so they were left out.")
 
     for name in platforms:
         publisher = PUBLISHERS.get(name)

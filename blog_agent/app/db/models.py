@@ -1,7 +1,6 @@
 import uuid
 from datetime import datetime, timezone
-from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
-
+from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, LargeBinary, String, Text, UniqueConstraint
 
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -73,4 +72,18 @@ class RunEvent(Base):
     sub_topic_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     kind: Mapped[str] = mapped_column(String(32))
     data: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+class RunImage(Base):
+    """A picture drawn for a blog. Served publicly at /images/<id>.png so published posts
+    can show it; the id is random and unguessable. Deleted with its blog."""
+
+    __tablename__ = "run_images"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    run_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("runs.id", name="fk_run_images_run_id_runs", ondelete="CASCADE"), index=True, nullable=True
+    )
+    mime: Mapped[str] = mapped_column(String(32), default="image/png")
+    data: Mapped[bytes] = mapped_column(LargeBinary)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)

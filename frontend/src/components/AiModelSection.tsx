@@ -1,280 +1,224 @@
-// Accounts page: the user's own AI provider, key and model. Blogs are written on this key.
-import { useEffect, useState, type FormEvent } from 'react'
-import { deleteAi, getAi, listAiModels, saveAi, type AiProvider, type AiSettings } from '../lib/api'
-import { Button, ErrorText, Spinner, inputClass } from './ui'
-
-const PROVIDERS: { id: AiProvider; name: string; site: string; keyPage: string }[] = [
-  { id: 'gemini', name: 'Google Gemini', site: 'aistudio.google.com', keyPage: 'https://aistudio.google.com/apikey' },
-  { id: 'cerebras', name: 'Cerebras', site: 'cloud.cerebras.ai', keyPage: 'https://cloud.cerebras.ai' },
-  { id: 'openai', name: 'OpenAI', site: 'platform.openai.com', keyPage: 'https://platform.openai.com/api-keys' },
-]
-const OTHER = '__other__'
+// Accounts page: the writing model (required) and the image model (optional).
+import { useEffect, useState, type ReactNode } from 'react'
+import { deleteAi, deleteImageAi, getAi, getImageAi, type AiSettings, type ImageSettings } from '../lib/api'
+import { ModelPicker } from './ModelPicker'
+import { Button, ErrorText } from './ui'
 
 const formatDate = (iso: string) =>
   new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
 
 export function AiModelSection() {
   const [ai, setAi] = useState<AiSettings | null>(null)
-  const [editing, setEditing] = useState(false)
+  const [image, setImage] = useState<ImageSettings | null>(null)
+  const [editing, setEditing] = useState<'writing' | 'image' | null>(null)
   const [error, setError] = useState('')
 
+  const loadImage = () =>
+    getImageAi()
+      .then(setImage)
+      .catch((e) => setError(e.message))
   useEffect(() => {
     getAi()
       .then(setAi)
       .catch((e) => setError(e.message))
+    loadImage()
   }, [])
 
-  const saved = (next: AiSettings) => {
-    setAi(next)
-    setEditing(false)
-  }
+  if (error) return <ErrorText>{error}</ErrorText>
+  if (!ai || !image) return <p className="py-6 text-sm text-muted">Loading…</p>
+
+  const writingProvider = ai.connected ? ai.provider : undefined
 
   return (
-    <section className="py-6">
-      <div className="mb-5">
-        <h2 className="font-serif text-2xl font-semibold">AI model</h2>
-        <p className="mt-1 text-sm text-muted">
-          Your blogs are written with your own key, so the model use is billed to your account with the provider.
-        </p>
-      </div>
-      <ErrorText>{error}</ErrorText>
-      {!ai && !error && <p className="text-sm text-muted">Loading…</p>}
-      {ai?.connected && !editing && <Connected ai={ai} onChange={() => setEditing(true)} onDeleted={() => setAi({ connected: false })} />}
-      {ai && (!ai.connected || editing) && (
-        <AiForm current={ai.connected ? ai : null} onSaved={saved} onCancel={ai.connected ? () => setEditing(false) : undefined} />
-      )}
-    </section>
+    <div className="space-y-10 py-6">
+      <section className="space-y-4">
+        <Heading title="Writing model" badge="Required">
+          Plans, researches and writes every blog. Billed to your own key.
+        </Heading>
+        {ai.connected && editing !== 'writing' ? (
+          <ConnectedCard
+            title={
+              <>
+                {ai.provider_name} · <span className="font-mono text-[13px]">{ai.model}</span>
+              </>
+            }
+            detail={`Key ending ••••${ai.key_hint} · checked ${formatDate(ai.checked_at)}`}
+            confirmText="New blogs can't start until you add a key again."
+            onChange={() => setEditing('writing')}
+            onDelete={async () => {
+              await deleteAi()
+              setAi({ connected: false })
+              loadImage() // an image model sharing this key stops working
+            }}
+          />
+        ) : (
+          <div className="rounded-lg border border-line bg-surface p-5">
+            <ModelPicker
+              kind="writing"
+              current={ai.connected ? ai : null}
+              onSaved={(next) => {
+                setAi(next)
+                setEditing(null)
+                loadImage()
+              }}
+              actions={
+                ai.connected && (
+                  <Button type="button" variant="ghost" onClick={() => setEditing(null)}>
+                    Cancel
+                  </Button>
+                )
+              }
+            />
+          </div>
+        )}
+      </section>
+
+      <section className="space-y-4">
+        <Heading title="Image model" badge="Optional">
+          Draws the pictures inside your blogs. Only Google Gemini and OpenAI make images. Leave it empty for text-only
+          blogs.
+        </Heading>
+        {editing === 'image' ? (
+          <div className="rounded-lg border border-line bg-surface p-5">
+            <ModelPicker
+              kind="image"
+              current={image.connected ? image : null}
+              writingProvider={writingProvider}
+              preferSameKey
+              onSaved={(next) => {
+                setImage(next)
+                setEditing(null)
+              }}
+              actions={
+                <Button type="button" variant="ghost" onClick={() => setEditing(null)}>
+                  Cancel
+                </Button>
+              }
+            />
+          </div>
+        ) : image.connected ? (
+          <ConnectedCard
+            title={
+              <>
+                {image.provider_name} · <span className="font-mono text-[13px]">{image.model}</span>
+              </>
+            }
+            detail={
+              image.same_key
+                ? `Uses your writing key · checked ${formatDate(image.checked_at)}`
+                : `Key ending ••••${image.key_hint} · checked ${formatDate(image.checked_at)}`
+            }
+            problem={image.problem}
+            confirmText="New blogs will be text only."
+            deleteLabel={image.same_key ? 'Remove' : 'Delete key'}
+            onChange={() => setEditing('image')}
+            onDelete={async () => {
+              await deleteImageAi()
+              setImage({ connected: false })
+            }}
+          />
+        ) : (
+          <div className="flex flex-wrap items-center gap-4 rounded-lg border border-dashed border-line-strong bg-surface px-5 py-4">
+            <div className="min-w-0 flex-1 text-sm">
+              <p className="font-medium">Not set: your blogs are text only</p>
+              <p className="mt-0.5 text-xs text-muted">
+                That’s fine. Everything works with just the writing model. Add one only if you have a Gemini or OpenAI
+                key and want pictures.
+              </p>
+            </div>
+            <Button variant="secondary" onClick={() => setEditing('image')}>
+              Add image model
+            </Button>
+          </div>
+        )}
+      </section>
+    </div>
   )
 }
 
-function Connected({
-  ai,
-  onChange,
-  onDeleted,
-}: {
-  ai: Extract<AiSettings, { connected: true }>
+function Heading({ title, badge, children }: { title: string; badge: 'Required' | 'Optional'; children: ReactNode }) {
+  return (
+    <div className="border-b border-line pb-3">
+      <h2 className="flex items-center gap-3 font-serif text-2xl font-semibold">
+        {title}
+        <span
+          className={`rounded-full border px-2 py-0.5 font-sans text-[11px] font-semibold uppercase tracking-[0.06em] ${
+            badge === 'Required' ? 'border-accent/30 text-accent' : 'border-line-strong text-muted'
+          }`}
+        >
+          {badge}
+        </span>
+      </h2>
+      <p className="mt-1 text-sm text-muted">{children}</p>
+    </div>
+  )
+}
+
+function ConnectedCard(props: {
+  title: ReactNode
+  detail: string
+  problem?: string | null
+  confirmText: string
+  deleteLabel?: string
   onChange: () => void
-  onDeleted: () => void
+  onDelete: () => Promise<void>
 }) {
   const [confirming, setConfirming] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const deleteLabel = props.deleteLabel ?? 'Delete key'
 
   async function remove() {
     setBusy(true)
     setError('')
     try {
-      await deleteAi()
-      onDeleted()
+      await props.onDelete()
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not delete the key')
+      setError(e instanceof Error ? e.message : 'Could not delete')
       setBusy(false)
     }
   }
 
   return (
-    <div className="rounded-lg border border-accent/20 bg-accent-soft px-5 py-4">
+    <div
+      className={`rounded-lg border px-5 py-4 ${props.problem ? 'border-amber-200 bg-amber-50/60' : 'border-accent/20 bg-accent-soft'}`}
+    >
       <div className="flex flex-wrap items-center gap-4">
         <div className="min-w-0 flex-1 text-sm">
           <p>
-            <span className="font-medium text-accent">Connected</span>
-            <span className="text-ink">
-              {' '}
-              · {ai.provider_name} · <span className="font-mono text-[13px]">{ai.model}</span>
-            </span>
+            <span className={`font-medium ${props.problem ? 'text-amber-800' : 'text-accent'}`}>
+              {props.problem ? 'Not working' : 'Connected'}
+            </span>{' '}
+            · {props.title}
           </p>
-          <p className="mt-1 text-muted">
-            Key ending <span className="font-mono">••••{ai.key_hint}</span> · checked {formatDate(ai.checked_at)}
-          </p>
+          <p className="mt-1 text-muted">{props.problem ?? props.detail}</p>
         </div>
         {!confirming && (
           <div className="flex gap-2">
-            <Button variant="secondary" onClick={onChange}>
+            <Button variant="secondary" onClick={props.onChange}>
               Change
             </Button>
             <Button variant="danger" onClick={() => setConfirming(true)}>
-              Delete key
+              {deleteLabel}
             </Button>
           </div>
         )}
       </div>
       {confirming && (
         <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-accent/15 pt-4 text-sm">
-          <span className="font-medium">Delete your key?</span>
-          <span className="text-faint">It is removed from Blog Agent at once. New blogs need a key again.</span>
+          <span className="font-medium">{deleteLabel}?</span>
+          <span className="text-faint">It is removed from Blog Agent at once. {props.confirmText}</span>
           <div className="flex w-full gap-2 sm:ml-auto sm:w-auto">
             <Button variant="secondary" disabled={busy} onClick={() => setConfirming(false)}>
               Cancel
             </Button>
             <Button variant="destructive" disabled={busy} onClick={remove}>
-              {busy ? 'Deleting…' : 'Delete key'}
+              {busy ? 'Deleting…' : deleteLabel}
             </Button>
           </div>
         </div>
       )}
       <ErrorText>{error}</ErrorText>
     </div>
-  )
-}
-
-function AiForm({
-  current,
-  onSaved,
-  onCancel,
-}: {
-  current: Extract<AiSettings, { connected: true }> | null
-  onSaved: (ai: AiSettings) => void
-  onCancel?: () => void
-}) {
-  const [provider, setProvider] = useState<AiProvider>(current?.provider ?? 'gemini')
-  const [key, setKey] = useState('')
-  const [models, setModels] = useState<string[] | null>(null)
-  const [choice, setChoice] = useState(current?.model ?? '')
-  const [other, setOther] = useState('')
-  const [loadingModels, setLoadingModels] = useState(false)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-
-  // the saved key can be reused only with its own provider
-  const canReuseKey = !!current && current.provider === provider
-  const haveKey = key.trim().length > 0 || canReuseKey
-  const model = choice === OTHER ? other.trim() : choice
-  const info = PROVIDERS.find((p) => p.id === provider)!
-
-  function pickProvider(id: AiProvider) {
-    if (id === provider) return
-    setProvider(id)
-    setModels(null)
-    setChoice(id === current?.provider ? current.model : '')
-    setError('')
-  }
-
-  async function loadModels() {
-    setError('')
-    setLoadingModels(true)
-    try {
-      const { models } = await listAiModels(provider, key.trim())
-      setModels(models)
-      if (!models.includes(choice) && choice !== OTHER) setChoice(models.length ? '' : OTHER)
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not load models')
-      setModels(null)
-    } finally {
-      setLoadingModels(false)
-    }
-  }
-
-  async function submit(e: FormEvent) {
-    e.preventDefault()
-    setError('')
-    setBusy(true)
-    try {
-      onSaved(await saveAi(provider, model, key.trim()))
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not save')
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  // the saved model keeps showing in the list even before the list is loaded
-  const options = models ?? (choice && choice !== OTHER ? [choice] : [])
-
-  return (
-    <form onSubmit={submit} className="space-y-6 rounded-lg border border-line bg-surface p-5">
-      <fieldset>
-        <legend className="mb-2 text-sm font-medium">Provider</legend>
-        <div className="grid gap-3 sm:grid-cols-3">
-          {PROVIDERS.map((p) => {
-            const on = p.id === provider
-            return (
-              <button
-                type="button"
-                key={p.id}
-                onClick={() => pickProvider(p.id)}
-                aria-pressed={on}
-                className={`rounded-md border px-4 py-3 text-left transition-colors ${
-                  on ? 'border-accent bg-white ring-2 ring-accent/15' : 'border-line-strong bg-white/60 hover:bg-white'
-                }`}
-              >
-                <span className={`block text-sm font-medium ${on ? 'text-accent' : 'text-ink'}`}>{p.name}</span>
-                <span className="block text-xs text-faint">{p.site}</span>
-              </button>
-            )
-          })}
-        </div>
-      </fieldset>
-
-      <label className="block space-y-1.5 text-sm font-medium">
-        <span>API key</span>
-        <input
-          type="password"
-          autoComplete="off"
-          value={key}
-          placeholder={canReuseKey ? `Saved key ending ${current!.key_hint}. Leave empty to keep it.` : ''}
-          onChange={(e) => {
-            setKey(e.target.value)
-            setModels(null)
-          }}
-          className={inputClass}
-        />
-        <span className="block text-xs font-normal text-faint">
-          Checked before saving, stored encrypted, never shown again.{' '}
-          <a href={info.keyPage} target="_blank" rel="noreferrer" className="underline">
-            Get a {info.name} key
-          </a>
-        </span>
-      </label>
-
-      <div className="space-y-1.5 text-sm">
-        <div className="flex items-center justify-between gap-3">
-          <label htmlFor="ai-model" className="font-medium">
-            Model
-          </label>
-          <Button type="button" variant="ghost" size="sm" disabled={!haveKey || loadingModels} onClick={loadModels}>
-            {loadingModels ? <Spinner className="h-3 w-3" /> : null}
-            {models ? 'Reload list' : 'Load models'}
-          </Button>
-        </div>
-        <select
-          id="ai-model"
-          value={choice}
-          onChange={(e) => setChoice(e.target.value)}
-          className={inputClass}
-          disabled={!haveKey}
-        >
-          <option value="" disabled>
-            {haveKey ? (models ? 'Choose a model' : 'Load the list, or choose Other') : 'Enter your key first'}
-          </option>
-          {options.map((m) => (
-            <option key={m} value={m}>
-              {m}
-            </option>
-          ))}
-          <option value={OTHER}>Other (type a model ID)</option>
-        </select>
-        {choice === OTHER && (
-          <input
-            value={other}
-            onChange={(e) => setOther(e.target.value)}
-            placeholder="Model ID, for example gemini-3.6-flash"
-            className={`${inputClass} mt-2 font-mono`}
-            maxLength={200}
-          />
-        )}
-        <p className="text-xs text-faint">Loaded from your provider with your key. Choose Other to type a model ID.</p>
-      </div>
-
-      <ErrorText>{error}</ErrorText>
-      <div className="flex flex-wrap items-center gap-3">
-        <Button disabled={busy || !haveKey || !model}>{busy ? 'Testing…' : 'Test and save'}</Button>
-        {onCancel && (
-          <Button type="button" variant="ghost" onClick={onCancel} disabled={busy}>
-            Cancel
-          </Button>
-        )}
-        <span className="text-xs text-faint">Sends one tiny request to check the key and model.</span>
-      </div>
-    </form>
   )
 }

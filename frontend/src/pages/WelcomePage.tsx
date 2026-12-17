@@ -3,19 +3,28 @@ import { Navigate, useNavigate } from 'react-router-dom'
 import DOMPurify from 'dompurify'
 import { marked } from 'marked'
 import { useAuth } from '../lib/auth'
+import { getAi, type AiSettings } from '../lib/api'
+import { KeySetup } from '../components/KeySetup'
 import { SAMPLES, type Sample } from '../lib/samples'
 import { XIcon } from '../components/icons'
 import { Button } from '../components/ui'
 
 const TINTS = ['bg-accent-soft text-accent', 'bg-[#f3ead9] text-[#8a5a14]', 'bg-[#e6ebf3] text-mark-cite']
 
-/** Shown once, after the first sign-in: three sample blogs to slide through, or skip. */
-export function WelcomePage() {
+/** After the first sign-in: the sample blogs (step 1), then the AI key (step 2) for anyone
+ * without one. With `browse`, the same samples inside the app, from the Samples menu. */
+export function WelcomePage({ browse = false }: { browse?: boolean }) {
   const { user, loading, finishWelcome } = useAuth()
   const navigate = useNavigate()
   const track = useRef<HTMLDivElement>(null)
   const [active, setActive] = useState(0)
   const [reading, setReading] = useState<Sample | null>(null)
+  const [step, setStep] = useState<'samples' | 'key'>('samples')
+  const [ai, setAi] = useState<AiSettings | null>(null)
+
+  useEffect(() => {
+    if (!browse && user) getAi().then(setAi).catch(() => setAi(null))
+  }, [browse, user])
 
   // keep the dots in step when the cards are swiped (phone) or scrolled
   useEffect(() => {
@@ -47,26 +56,51 @@ export function WelcomePage() {
     navigate(to, { replace: true })
   }
 
+  /** Users without a writing key set it up next, so they never meet a locked New blog form. */
+  const needsKey = ai !== null && !ai.connected
+  const next = () => (needsKey ? setStep('key') : leave('/new'))
+  const showSteps = !browse && needsKey
+
+  if (browse) return <div className="-my-12">{samplesView()}</div>
+
   return (
     <div className="flex min-h-screen flex-col">
       <header className="border-b border-line bg-surface">
         <div className="mx-auto flex max-w-6xl items-center px-6 py-4">
           <span className="font-serif text-xl font-semibold">Blog Agent</span>
-          <button onClick={() => leave('/')} className="ml-auto py-2 text-sm font-medium text-muted hover:text-ink">
-            Skip
-          </button>
+          {showSteps ? (
+            <ol className="ml-auto flex items-center gap-3 text-sm" aria-label="Welcome steps">
+              <li className={step === 'samples' ? 'font-medium text-ink' : 'text-accent'}>1 · Samples</li>
+              <li aria-hidden="true" className="h-px w-7 bg-line-strong" />
+              <li className={step === 'key' ? 'font-medium text-ink' : 'text-muted'}>2 · Your AI key</li>
+            </ol>
+          ) : (
+            <button onClick={() => leave('/')} className="ml-auto py-2 text-sm font-medium text-muted hover:text-ink">
+              Skip
+            </button>
+          )}
         </div>
       </header>
+      {step === 'key' ? (
+        <KeySetup onDone={() => leave('/new')} onLater={() => leave('/new')} onBack={() => setStep('samples')} />
+      ) : (
+        samplesView()
+      )}
+      {reading && <Reader sample={reading} onClose={() => setReading(null)} />}
+    </div>
+  )
 
+  function samplesView() {
+    return (
       <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col px-6 py-10 sm:py-14">
         <div className="mx-auto max-w-2xl space-y-3 text-center">
           <p className="text-xs font-medium uppercase tracking-[0.08em] text-muted">
-            Welcome{user.email ? `, ${user.email.split('@')[0]}` : ''}
+            {browse ? 'Samples' : `Welcome${user!.email ? `, ${user!.email.split('@')[0]}` : ''}`}
           </p>
           <h1 className="font-serif text-4xl font-semibold leading-tight sm:text-5xl">See what Blog Agent writes</h1>
           <p className="text-muted">
             {SAMPLES.length === 1 ? 'A blog' : `${SAMPLES.length} blogs`} the agent researched and drafted. Slide
-            through them, open one to read it in full, or skip and start your own.
+            through them and open one to read it in full{browse ? '.' : ', or skip and start your own.'}
           </p>
         </div>
 
@@ -130,16 +164,21 @@ export function WelcomePage() {
         )}
 
         <div className="mt-auto flex flex-col-reverse gap-3 border-t border-line pt-6 sm:mt-12 sm:flex-row sm:justify-end">
-          <Button variant="secondary" onClick={() => leave('/')}>
-            Skip
-          </Button>
-          <Button onClick={() => leave('/new')}>Start my first blog</Button>
+          {browse ? (
+            <Button onClick={() => navigate('/new')}>Start a new blog</Button>
+          ) : (
+            <>
+              <Button variant="secondary" onClick={() => (needsKey ? setStep('key') : leave('/'))}>
+                Skip
+              </Button>
+              <Button onClick={next}>{needsKey ? 'Next: connect your AI' : 'Start my first blog'}</Button>
+            </>
+          )}
         </div>
+        {browse && reading && <Reader sample={reading} onClose={() => setReading(null)} />}
       </main>
-
-      {reading && <Reader sample={reading} onClose={() => setReading(null)} />}
-    </div>
-  )
+    )
+  }
 }
 
 function ArrowButton(props: { direction: 'previous' | 'next'; disabled: boolean; onClick: () => void }) {
